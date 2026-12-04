@@ -1,13 +1,15 @@
-"""AI 对话：OpenAI 兼容接口，流式生成。生成在服务端后台线程进行，
-状态分「等待开始输出」(pending) 与「正在输出」(streaming)，
-页面带 meta 自动刷新，功能机浏览器无需手动刷新即可看到回复增长。
+"""AI 对话：走 Pydantic AI（agent + 工具调用循环），OpenAI 兼容接口。
+生成在服务端后台线程进行：请求时先写一条 status='pending' 的空回复，
+agent 跑完后（含异常路径）一次性把完整内容写库并置 done。
+页面带 meta 自动刷新，功能机浏览器无需手动刷新即可看到结果。
 - 未登录游客：使用 data/api_keys.json 里的免费模型（radeon / NIM）；
 - 特权用户（config.json）：额外可用 127.0.0.1:1234 的 magpie 聚合模型；
 - 登录用户：也可配置个人接口（随账号保存）。
 游客会话以 Cookie 中的 guest_key 归属，7 天未活动自动清理。"""
 
 import datetime
-import json
+import os
+import sqlite3
 import threading
 import time
 
@@ -15,16 +17,24 @@ import requests
 from flask import (Blueprint, abort, redirect, render_template, request,
                    url_for)
 
+os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")   # 关掉启动横幅
+from pydantic_ai import Agent, messages as pai_messages
+from pydantic_ai.exceptions import (ModelConnectionError, ModelHTTPError,
+                                    ModelInvalidResponseError)
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
+
 from aikeys import model_display, model_options, resolve_model, valid_label
-from db import get_db
+from db import DB_PATH, get_db
 from helpers import current_user, guest_key, is_privileged, login_required, msg_page, now_str
 
 bp = Blueprint("ai", __name__, url_prefix="/ai")
 
 CONTEXT_MESSAGES = 12          # 每次请求携带的历史条数
-GEN_TIMEOUT = (10, 180)        # 连接/读超时
+GEN_TIMEOUT = 180              # 单次生成的整体超时（秒）
+GEN_CONNECT_RETRIES = 1        # 连接失败时的接口层重试次数
 GUEST_TTL_DAYS = 7             # 游客会话保留天数
-FLUSH_INTERVAL = 0.6           # 流式内容写库的最小间隔（秒）
 _GEN_LOCKS = {}
 _GEN_LOCKS_GUARD = threading.Lock()
 
@@ -90,124 +100,126 @@ def _start_generation(cid):
     t.start()
 
 
-def _completions_url(base_url):
+def _api_base(base_url):
+    """规整成 OpenAI SDK 要的 base_url（SDK 自己会拼 /chat/completions）。
+    兼容老数据：地址直接存到 /chat/completions 为止的，去掉尾部路径。"""
     base = (base_url or "").strip().rstrip("/")
     if base.endswith("/chat/completions"):
-        return base
-    return base + "/chat/completions"
+        base = base[:-len("/chat/completions")]
+    return base
+
+
+def _build_agent(base_url, api_key, model_id, sys_prompt):
+    """按本次调用的接口地址/密钥/模型现造一个 Pydantic AI Agent。
+    模型分层（免费/特权/个人）在此汇合：resolve_model 的结果直接进参数。"""
+    provider = OpenAIProvider(base_url=_api_base(base_url), api_key=api_key)
+    model = OpenAIChatModel(model_id, provider=provider)
+    return Agent(model=model, instructions=sys_prompt or None)
 
 
 def _generate(cid):
-    """后台线程：按消息上记录的模型标签调用接口，写回待生成消息。"""
-    from db import DB_PATH
-    import sqlite3
+    """后台线程：按消息上记录的模型标签跑 agent 循环，结束后一次性写回。"""
     lock = _conv_lock(cid)
     with lock:
         con = sqlite3.connect(DB_PATH)
         con.row_factory = sqlite3.Row
-        conv = con.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
-        pending = con.execute(
-            "SELECT * FROM messages WHERE conv_id=? AND role='assistant' "
-            "AND status='pending' ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
-        if conv is None or pending is None:
-            con.close()
-            return
-
-        user_obj = None
-        settings_row = None
-        if conv["user_id"]:
-            urow = con.execute("SELECT username FROM users WHERE id=?",
-                               (conv["user_id"],)).fetchone()
-            if urow:
-                user_obj = {"id": conv["user_id"], "username": urow["username"]}
-                settings_row = _get_settings(con, conv["user_id"])
-
-        def fail(text):
-            con.execute("UPDATE messages SET status='error', content=? WHERE id=?",
-                        (text[:400], pending["id"]))
-            con.commit()
-            con.close()
-
-        resolved = resolve_model(pending["model"], user_obj, settings_row)
-        if resolved is None:
-            return fail("所选模型不可用或无权限，请重新发送并选择模型。")
-        base_url, api_key, model_id, temp = resolved
-
-        rows = con.execute(
-            "SELECT role, content FROM messages WHERE conv_id=? AND "
-            "(role='user' OR status='done') ORDER BY id DESC LIMIT ?",
-            (cid, CONTEXT_MESSAGES)).fetchall()
-        history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
-        payload = {"model": model_id, "messages": history, "stream": False}
-        sys_prompt = ""
-        if settings_row is not None:
-            sys_prompt = (settings_row["system_prompt"] or "").strip()
-        if sys_prompt:
-            payload["messages"] = [{"role": "system", "content": sys_prompt}] + payload["messages"]
-        if temp is None and settings_row is not None:
-            try:
-                temp = float(settings_row["temperature"])
-            except (TypeError, ValueError):
-                temp = None
-        if temp is not None:
-            payload["temperature"] = temp
-
         try:
-            sse_payload = dict(payload)
-            sse_payload["stream"] = True
-            r = requests.post(_completions_url(base_url),
-                              headers={"Authorization": "Bearer " + api_key,
-                                       "Content-Type": "application/json",
-                                       "Accept": "text/event-stream"},
-                              json=sse_payload, timeout=GEN_TIMEOUT, stream=True)
-            if r.status_code != 200:
-                return fail("接口返回 HTTP %d: %s" % (r.status_code, r.text[:200]))
-            r.encoding = "utf-8"   # SSE 响应常无 charset，不指定会被当 latin1 解成乱码
-            content = ""
-            got_token = False
-            last_flush = time.monotonic()
-            for raw in r.iter_lines(decode_unicode=True):
-                if not raw:
-                    continue
-                line = raw.strip()
-                if line.startswith("data:"):
-                    line = line[5:].strip()
-                if line == "[DONE]":
-                    break
+            conv = con.execute("SELECT * FROM conversations WHERE id=?",
+                               (cid,)).fetchone()
+            pending = con.execute(
+                "SELECT * FROM messages WHERE conv_id=? AND role='assistant' "
+                "AND status='pending' ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+            if conv is None or pending is None:
+                return
+
+            user_obj = None
+            settings_row = None
+            if conv["user_id"]:
+                urow = con.execute("SELECT username FROM users WHERE id=?",
+                                   (conv["user_id"],)).fetchone()
+                if urow:
+                    user_obj = {"id": conv["user_id"], "username": urow["username"]}
+                    settings_row = _get_settings(con, conv["user_id"])
+
+            def fail(text):
+                """异常路径：同样落 done（状态机 pending → done），内容写错误信息。
+                消息以「生成失败: 」开头即视为失败，页面据此给出重试按钮。"""
+                text = "生成失败: " + text
+                con.execute("UPDATE messages SET status='done', content=? WHERE id=?",
+                            (text[:400], pending["id"]))
+                con.execute("UPDATE conversations SET updated_at=? WHERE id=?",
+                            (now_str(), cid))
+                con.commit()
+
+            resolved = resolve_model(pending["model"], user_obj, settings_row)
+            if resolved is None:
+                return fail("所选模型不可用或无权限，请重新发送并选择模型。")
+            base_url, api_key, model_id, temp = resolved
+
+            rows = con.execute(
+                "SELECT role, content FROM messages WHERE conv_id=? AND "
+                "(role='user' OR status='done') ORDER BY id DESC LIMIT ?",
+                (cid, CONTEXT_MESSAGES)).fetchall()
+            history = [{"role": r["role"], "content": r["content"]}
+                       for r in reversed(rows)]
+            sys_prompt = ""
+            if settings_row is not None:
+                sys_prompt = (settings_row["system_prompt"] or "").strip()
+            if temp is None and settings_row is not None:
                 try:
-                    chunk = json.loads(line)
-                except ValueError:
-                    continue
-                try:
-                    delta = (chunk.get("choices") or [{}])[0].get("delta", {})
-                except (AttributeError, IndexError, TypeError):
-                    delta = {}
-                piece = delta.get("content") if isinstance(delta, dict) else None
-                if piece:
-                    content += piece
-                    if not got_token:
-                        con.execute("UPDATE messages SET status='streaming', content=? "
-                                    "WHERE id=?", (content, pending["id"]))
-                        con.commit()
-                        got_token = True
-                    elif time.monotonic() - last_flush >= FLUSH_INTERVAL:
-                        con.execute("UPDATE messages SET content=? WHERE id=?",
-                                    (content, pending["id"]))
-                        con.commit()
-                        last_flush = time.monotonic()
-            if not content:
-                return fail("接口未返回内容")
-            con.execute("UPDATE messages SET status='done', content=? WHERE id=?",
-                        (content, pending["id"]))
-            con.execute("UPDATE conversations SET updated_at=? WHERE id=?",
-                        (now_str(), cid))
-            con.commit()
-        except requests.exceptions.Timeout:
-            return fail("请求接口超时，请重试。")
-        except requests.exceptions.RequestException as e:
-            return fail("请求接口失败: " + str(e)[:300])
-        except Exception as e:
-            return fail("生成出错: " + str(e)[:300])
+                    temp = float(settings_row["temperature"])
+                except (TypeError, ValueError):
+                    temp = None
+
+            try:
+                pai = pai_messages
+
+                # 数据库行 → Pydantic AI 消息对象（纯本地构造，无 IO）
+                hist = []
+                for m in history:
+                    if m["role"] == "user":
+                        hist.append(pai.ModelRequest(parts=[pai.UserPromptPart(
+                            content=m["content"])]))
+                    else:
+                        hist.append(pai.ModelResponse(parts=[pai.TextPart(
+                            content=m["content"])]))
+                # 最后一条必然是本次要答的用户消息，作为 run 入参
+                prompt = ""
+                if hist and isinstance(hist[-1], pai.ModelRequest):
+                    prompt = hist.pop().parts[0].content
+                    # 历史里可能连续出现旧的用户消息（早前的失败不进历史，
+                    # 但成功回复之间可能夹着多条未答复的用户消息），去掉
+                    # 紧邻的旧 user 条目，避免模型收到连续同角色消息
+                    while hist and isinstance(hist[-1], pai.ModelRequest):
+                        hist.pop()
+
+                settings = ModelSettings(timeout=GEN_TIMEOUT,
+                                         max_retries=GEN_CONNECT_RETRIES)
+                if temp is not None:
+                    settings["temperature"] = temp
+                agent = _build_agent(base_url, api_key, model_id, sys_prompt)
+                result = agent.run_sync(
+                    prompt or "（空消息）", message_history=hist or None,
+                    model_settings=settings)
+                content = result.output
+                if not isinstance(content, str):
+                    content = str(content)
+                if not content.strip():
+                    return fail("接口未返回内容")
+                con.execute("UPDATE messages SET status='done', content=? WHERE id=?",
+                            (content, pending["id"]))
+                con.execute("UPDATE conversations SET updated_at=? WHERE id=?",
+                            (now_str(), cid))
+                con.commit()
+            except ModelConnectionError:
+                return fail("连接接口失败，请重试。")
+            except ModelHTTPError as e:
+                return fail("接口返回 HTTP %s: %s" % (
+                    getattr(e, "status_code", "?"), str(e)[:200]))
+            except ModelInvalidResponseError as e:
+                return fail("接口响应格式异常: " + str(e)[:200])
+            except Exception as e:
+                return fail("生成出错: " + str(e)[:300])
         finally:
             con.close()
 
@@ -322,17 +334,24 @@ def chat(cid):
     msgs = []
     for row in rows:
         m = dict(row)
-        if m["status"] in ("pending", "streaming") and m.get("started_at"):
+        # 老库里的 error 行按失败内容渲染（提供重试）；streaming 已废弃，
+        # 视为已完成（旧数据最坏是显示当时已收到的部分内容）
+        if m["status"] == "streaming":
+            m["status"] = "done"
+        m["failed"] = m["status"] == "error" or (
+            m["role"] == "assistant" and
+            (m["content"] or "").startswith("生成失败: "))
+        if m["status"] == "pending" and m.get("started_at"):
             m["elapsed"] = max(0, int(now_ts - m["started_at"]))
         else:
             m["elapsed"] = 0
         msgs.append(m)
     opts, default_model = model_options(user, _personal_model(user))
-    auto_refresh = any(m["status"] in ("pending", "streaming") for m in msgs)
+    auto_refresh = any(m["status"] == "pending" for m in msgs)
     gen_state = "done"
     for m in reversed(msgs):
         if m["role"] == "assistant":
-            gen_state = m["status"] or "done"
+            gen_state = "error" if m["failed"] else (m["status"] or "done")
             break
     return render_template("ai/chat.html", conv=conv, msgs=msgs,
                            opts=opts, default_model=default_model,
@@ -367,8 +386,13 @@ def retry(cid):
     _own_conv(db, cid, user)
     last = db.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 1",
                       (cid,)).fetchone()
-    if last and last["role"] == "assistant" and last["status"] in ("pending", "error", "done"):
-        if last["status"] != "pending":
+    if last and last["role"] == "assistant":
+        # 只重试失败/中断的消息：error 行、以「生成失败: 」开头的 done 行，
+        # 或空内容的 done 行（老库残留）。成功的回复不提供重试。
+        failed = (last["status"] == "error"
+                  or ((last["content"] or "").startswith("生成失败: "))
+                  or (last["status"] == "done" and not (last["content"] or "").strip()))
+        if last["status"] != "pending" and failed:
             model = last["model"]
             db.execute("DELETE FROM messages WHERE id=?", (last["id"],))
             db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at,started_at) "
