@@ -16,6 +16,8 @@
 
 抓取前会读取目标站点的 `robots.txt`，被禁止的路径直接拦下（按站点缓存 1 小时，UA 为 `NokiaAssistantProxy`）；**没有 robots.txt 的站点视为不允许抓取**。页面编码自动识别并统一转 UTF-8（HTTP 头声明 → HTML meta 声明 → 字符集探测），老站的 GBK/GB2312 不会乱码。主流搜索引擎的 robots.txt 都禁止抓搜索路径，内置搜索因此用 [wiby.me](https://wiby.me/)——它对通用 UA 开放 `/?q=` 搜索，本身就是收录老式轻量网页的搜索引擎。
 
+上述所有影响「能否浏览」的判断都做成了 `config.json` 里 `browse` 节的开关（默认值即上述行为，改完免重启生效）：`respect_robots` 是否遵循 robots；`robots_missing` 无 robots.txt 时 `deny`（拒）或 `allow`（放）；`robots_ttl`/`robots_ua` robots 缓存秒数与 UA；`block_self` 是否禁止套娃浏览本站自身；`ssrf_guard` 是否拦截内网/保留地址（关掉后协议、端口、localhost 主机名校验仍保留）；`ssrf_ports` 允许端口列表；`ssrf_proxy` 是否允许走系统代理；`ssrf_fake_ip` 是否放行 Clash fake-ip 网段 `198.18.0.0/15`。
+
 浏览页自带十个内置快捷入口（robots 已核对的国内资讯站：新华网、中新网、环球网、观察者网、人民网、网易新闻、澎湃、虎嗅、爱范儿、少数派）；登录用户也可以添加自己的快捷入口，存在数据库里跟账号走，随时可删。
 
 </details>
@@ -108,7 +110,7 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tests/test_flow.py       # 端到端测试
 ```
 
-测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 144 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、配额限制、词典与翻译，以及每个页面无 CSS/JS 且小于 8KB。
+测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 152 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、配额限制、词典与翻译，以及每个页面无 CSS/JS 且小于 8KB。
 
 ## 已知限制
 

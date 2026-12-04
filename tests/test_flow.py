@@ -45,6 +45,13 @@ def write_cfg(**kw):
 
 write_cfg()
 
+# 小说上传测试的 fixture（曾依赖历史运行残留的 /tmp 文件，现改为自生成）
+_ch = lambda n, t: "第%s章 %s\n%s\n" % (n, t, "正文内容。" * 60)
+with open("/tmp/test_novel_utf8.txt", "w", encoding="utf-8") as f:
+    f.write("测试小说开场白。\n" + _ch(1, "开端") + _ch(2, "发展") + _ch(3, "结局"))
+with open("/tmp/test_novel_gbk.txt", "w", encoding="gbk") as f:
+    f.write(_ch(1, "测试章节标题") + _ch(2, "第二章内容"))
+
 # ---- 1. 注册与登录 ----
 s.get(BASE + "/captcha.png")
 r = s.post(BASE + "/register", data={"username": "测试用户" + SUFFIX, "password": "pass1234",
@@ -287,6 +294,79 @@ finally:
     _browse._check_host = _orig_check
     _browse._http_get = _orig_get
     _site_srv.shutdown()
+
+# ---- 3b. 浏览策略开关（config.json browse 节） ----
+# 进程内 test_client + 本地 mock 站，不依赖外网；write_cfg 会覆盖整个文件
+def _reset_browse():
+    _browse._CFG_CACHE["ts"] = 0
+    _browse._ROBOTS_CACHE.clear()
+
+_tc2 = _appmod.app.test_client()
+_tc2.get("/captcha.png")
+_tc2.post("/login", data={"username": UNAME, "password": "pass1234",
+                          "captcha": CAPTCHA_FIXED})
+
+# 基线：默认配置下本地 127.0.0.1:5802 会被 ssrfguard 拦
+write_cfg()
+_reset_browse()
+r = _tc2.get("/browse?url=" + _uq("http://127.0.0.1:5802/", safe=""))
+check("开关默认:本机地址被拦", "不可访问" in r.text, r.text[:200])
+
+# ssrf_guard=False：127.0.0.1 放行（配合 _http_get mock 直连）
+_orig_get2 = _browse._http_get
+_browse._http_get = requests.get
+try:
+    write_cfg(browse={"ssrf_guard": False})
+    _reset_browse()
+    r = _tc2.get("/browse?url=" + _uq("http://127.0.0.1:5802/", safe=""))
+    check("开关ssrf_guard=False放行本机", "主页" in r.text and "搜" in r.text, r.text[:300])
+
+    # ssrf_ports 收窄为 80/443：8080 端口被拦
+    write_cfg(browse={"ssrf_guard": False, "ssrf_ports": [80, 443]})
+    _reset_browse()
+    ok8080 = _browse._check_host("http://127.0.0.1:8080/")
+    check("开关ssrf_ports收窄后8080被拦", not ok8080, str(ok8080))
+
+    # respect_robots=False + robots_missing=allow：无 robots 的站点直接放
+    write_cfg(browse={"ssrf_guard": False, "respect_robots": False})
+    _reset_browse()
+    allowed, why = _browse._allowed_by_robots("http://127.0.0.1:5802/")
+    check("开关respect_robots=False跳过检查", allowed and why is None, str((allowed, why)))
+
+    # robots_missing=allow：拉不到 robots 视为允许
+    write_cfg(browse={"ssrf_guard": False, "robots_missing": "allow"})
+    _reset_browse()
+    allowed, why = _browse._allowed_by_robots("http://127.0.0.1:5802/")
+    check("开关robots_missing=allow放行", allowed, str((allowed, why))[:200])
+
+    # block_self=False：浏览本站自身不再被拦（mock 直连即可看到登录页内容）
+    write_cfg(browse={"ssrf_guard": False, "respect_robots": False, "block_self": False})
+    _reset_browse()
+    r = _tc2.get("/browse?url=" + _uq(BASE + "/", safe=""))
+    check("开关block_self=False允许套娃", "不能通过代理浏览本站自身" not in r.text,
+          r.text[:200])
+
+    # ssrf_fake_ip=False：198.18.0.0/15 回到默认拒绝
+    write_cfg(browse={"ssrf_fake_ip": False})
+    _reset_browse()
+    okf = _browse._check_host("http://198.18.5.5/")
+    check("开关ssrf_fake_ip=False拒绝fake-ip", not okf, str(okf))
+
+    # 坏配置回退默认：类型错/值非法
+    write_cfg(browse={"respect_robots": "yes", "robots_missing": "maybe",
+                      "ssrf_ports": [0], "robots_ttl": -1, "block_self": 1,
+                      "ssrf_guard": None, "robots_ua": ""})
+    _reset_browse()
+    cfgv = _browse._browse_cfg()
+    check("开关坏配置回退默认", cfgv["respect_robots"] is True
+          and cfgv["robots_missing"] == "deny" and cfgv["ssrf_ports"] == [80, 443, 8080]
+          and cfgv["robots_ttl"] == 3600 and cfgv["block_self"] is True
+          and cfgv["ssrf_guard"] is True and cfgv["robots_ua"] == "NokiaAssistantProxy",
+          str(cfgv))
+finally:
+    _browse._http_get = _orig_get2
+    write_cfg()
+    _reset_browse()
 
 # ---- 4. AI 对话 ----
 KEYS_PATH = os.path.join(BASE_DIR, "data", "api_keys.json")

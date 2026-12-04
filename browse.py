@@ -4,6 +4,7 @@
 import bisect
 import html
 import ipaddress
+import json
 import math
 import re
 import socket
@@ -16,10 +17,10 @@ import requests
 import ssrfguard
 from bs4 import BeautifulSoup, Comment
 from flask import Blueprint, render_template, request
-from ssrfguard import Policy
+from ssrfguard import AddressTable, Policy
 
 from db import get_db
-from helpers import current_user, login_required, msg_page, now_str
+from helpers import CONFIG_PATH, current_user, login_required, msg_page, now_str
 
 bp = Blueprint("browse", __name__)
 
@@ -43,23 +44,90 @@ _BLOCK_TAGS = {
     "meta", "link", "base", "dialog", "nav", "footer",
 }
 
-# 仅拦截明确的内网/本机地址段；198.18.0.0/15 为常见本地代理
-# fake-ip 模式（如 Clash）使用的虚拟网段，予以放行。
-# 198.18.0.0/15 为 Clash 等本地代理 fake-ip 网段，显式放行
+# ---------------- 可配置的浏览策略开关 ----------------
+# 全部读 config.json 的 "browse" 节，每次请求重读，改完免重启生效。
+# 默认值与历史写死行为一致：ssrfguard 全量拦截 + 遵循 robots +
+# 无 robots.txt 视为不允许 + 禁止套娃。
+
 _FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
-_POLICY = Policy(allowed_networks=(_FAKE_IP_NET,),
-                 allowed_ports=frozenset({80, 443, 8080}),
-                 allow_proxy=True)   # 本机经 Clash 代理时由代理层解析
+
+# browse 节字段 -> (类型校验函数, 默认值)
+_CFG_FIELDS = {
+    "respect_robots": (bool, True),            # 是否遵循 robots.txt
+    "robots_missing": (str, "deny"),           # 无 robots.txt: deny 拒 / allow 放
+    "robots_ttl": (int, 3600),                 # robots 缓存秒数
+    "robots_ua": (str, "NokiaAssistantProxy"), # 抓 robots 用的 UA
+    "block_self": (bool, True),                # 禁止代理浏览本站自身（套娃）
+    "ssrf_guard": (bool, True),                # ssrfguard 内网/保留地址拦截
+    "ssrf_ports": (list, [80, 443, 8080]),     # 允许端口
+    "ssrf_proxy": (bool, True),                # 允许走系统代理（Clash 场景）
+    "ssrf_fake_ip": (bool, True),              # 放行 fake-ip 网段 198.18.0.0/15
+}
+_CFG_CACHE = {"ts": 0.0, "val": {}}
+_CFG_TTL = 5.0  # 配置缓存 5 秒，避免每个请求多次读文件
+
+
+def _browse_cfg():
+    """读 config.json 的 browse 节并按字段类型校验，坏值回退默认。"""
+    now = time.time()
+    if now - _CFG_CACHE["ts"] < _CFG_TTL:
+        return _CFG_CACHE["val"]
+    raw = {}
+    try:
+        with open(CONFIG_PATH, "rb") as f:
+            cfg = json.loads(f.read().decode("utf-8"))
+        if isinstance(cfg, dict):
+            raw = cfg.get("browse") or {}
+    except (OSError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    out = {}
+    for key, (ty, default) in _CFG_FIELDS.items():
+        v = raw.get(key, default)
+        if ty is int and (not isinstance(v, int) or isinstance(v, bool) or v <= 0):
+            v = default
+        elif ty is list:
+            if (not isinstance(v, list) or not v
+                    or not all(isinstance(p, int) and not isinstance(p, bool)
+                               and 0 < p < 65536 for p in v)):
+                v = default
+        elif ty is str and (not isinstance(v, str) or not v.strip()):
+            v = default
+        elif ty is bool and not isinstance(v, bool):
+            v = default
+        out[key] = v
+    if out["robots_missing"] not in ("allow", "deny"):
+        out["robots_missing"] = "deny"
+    _CFG_CACHE["ts"] = now
+    _CFG_CACHE["val"] = out
+    return out
+
+
+def _policy():
+    """按当前配置构造 ssrfguard Policy（check_url 纯本地判断，无 I/O）。"""
+    cfg = _browse_cfg()
+    if not cfg["ssrf_guard"]:
+        # 关掉内网拦截：不再提供地址黑名单，全部放行
+        return Policy(denied_networks=AddressTable(()),
+                      allowed_ports=frozenset(cfg["ssrf_ports"]),
+                      allow_proxy=cfg["ssrf_proxy"])
+    nets = (_FAKE_IP_NET,) if cfg["ssrf_fake_ip"] else ()
+    return Policy(allowed_networks=nets,
+                  allowed_ports=frozenset(cfg["ssrf_ports"]),
+                  allow_proxy=cfg["ssrf_proxy"])
+
+
 _GUARD_SESSION = None
+_GUARD_SESSION_KEY = None  # 策略变了就换新 Session（policy 在构造时定死）
 _INLINE_KEEP = {"span", "b", "i", "em", "strong", "u", "s", "code", "small",
                 "font", "big", "sub", "sup", "abbr", "cite", "q", "time",
                 "mark", "var", "kbd", "tt"}
 
 # robots.txt 缓存：origin -> (parsed, ts)，避免每次浏览都再拉一次
+# TTL 与 UA 由 config.json 的 browse.robots_ttl / browse.robots_ua 控制
 _ROBOTS_CACHE = {}
 _ROBOTS_LOCK = threading.Lock()
-_ROBOTS_TTL = 3600
-_ROBOTS_UA = "NokiaAssistantProxy"
 
 # 内置快捷入口（robots 已逐个核对，均为允许抓取的国内资讯站）
 _DEFAULT_LINKS = [
@@ -155,7 +223,7 @@ def _fetch_robots(origin):
         # 走普通请求，ssrfguard 已在 _check_host 验过主机
         r = _http_get(origin + "/robots.txt",
                       timeout=(6, 12), allow_redirects=True,
-                      headers={"User-Agent": _ROBOTS_UA + "/1.0"})
+                      headers={"User-Agent": _browse_cfg()["robots_ua"] + "/1.0"})
         if r.status_code == 200:
             rp.parse(r.text.splitlines())
             return rp
@@ -167,17 +235,23 @@ def _fetch_robots(origin):
 
 
 def _allowed_by_robots(url):
-    """检查目标 URL 是否被 robots.txt 允许；拿不到 robots.txt 视为不允许。"""
+    """检查目标 URL 是否被 robots.txt 允许。
+    respect_robots=False 时整体跳过；拿不到 robots.txt 时按
+    robots_missing 配置决定拒绝还是放行。"""
+    cfg = _browse_cfg()
+    if not cfg["respect_robots"]:
+        return True, None
     o = _origin(url)
+    ttl = cfg["robots_ttl"]
     now = time.time()
     with _ROBOTS_LOCK:
         entry = _ROBOTS_CACHE.get(o)
-        if entry and now - entry["ts"] < _ROBOTS_TTL:
+        if entry and now - entry["ts"] < ttl:
             rp = entry["rp"]
         else:
             rp = None
     if rp is None:
-        rp = _fetch_robots(o)  # None = 无 robots.txt，按拒绝处理
+        rp = _fetch_robots(o)  # None = 无 robots.txt
         with _ROBOTS_LOCK:
             _ROBOTS_CACHE[o] = {"rp": rp, "ts": now}
             if len(_ROBOTS_CACHE) > 64:
@@ -186,20 +260,23 @@ def _allowed_by_robots(url):
     if rp is True:
         return True, None
     if rp is None:
+        if cfg["robots_missing"] == "allow":
+            return True, None
         return False, ("目标网站没有 robots.txt，默认不允许抓取。"
                        "（robots.txt 是网站声明是否欢迎程序访问的方式）")
-    if not rp.can_fetch(_ROBOTS_UA, url):
+    if not rp.can_fetch(cfg["robots_ua"], url):
         return False, "目标网站的 robots.txt 禁止抓取该路径。"
     return True, None
 
 
 def _check_host(url):
-    """ssrfguard 策略检查：仅 http/https，拒绝内网地址与非常用端口。"""
+    """ssrfguard 策略检查：仅 http/https，拒绝内网地址与非常用端口。
+    ssrf_guard=False 时跳过地址黑名单（协议/端口/主机名校验仍保留）。"""
     host = (urlparse(url).hostname or "").lower()
     if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
         return False
     try:
-        _POLICY.check_url(url)
+        _policy().check_url(url)
         return True
     except ssrfguard.SSRFGuardError:
         return False
@@ -208,16 +285,20 @@ def _check_host(url):
 def _http_get(url, **kw):
     """走 ssrfguard 的 Session：先解析并校验地址，再直连已验证的 IP，
     避免 DNS 重绑定攻击。"""
-    global _GUARD_SESSION
-    if _GUARD_SESSION is None:
+    global _GUARD_SESSION, _GUARD_SESSION_KEY
+    pol = _policy()
+    key = (pol.denied_networks, pol.allowed_networks,
+           pol.allowed_ports, pol.allow_proxy)
+    if _GUARD_SESSION is None or key != _GUARD_SESSION_KEY:
         from ssrfguard.requests import Session as _SafeSession
-        _GUARD_SESSION = _SafeSession(policy=_POLICY)
+        _GUARD_SESSION = _SafeSession(policy=pol)
         # 代理不留 cookie：目标站下发的 Set-Cookie 不保存、不回传，
         # 用户间也不互相串会话
         class _NoCookieJar(requests.cookies.RequestsCookieJar):
             def set_cookie(self, cookie, *args, **kwargs):
                 pass  # 丢弃一切 Set-Cookie
         _GUARD_SESSION.cookies = _NoCookieJar()
+        _GUARD_SESSION_KEY = key
     return _GUARD_SESSION.get(url, **kw)
 
 
@@ -539,7 +620,7 @@ def browse_page():
                 entry = None
     if entry is None:
         # 重新抓取（token 失效或首次访问）
-        if _is_self(url):
+        if _browse_cfg()["block_self"] and _is_self(url):
             return msg_page("无法浏览",
                             ["不能通过代理浏览本站自身，别玩套娃了。",
                              '<a href="/browse">返回</a>'], back="/browse")

@@ -42,6 +42,7 @@ tests/        端到端测试与 mock 服务
 ## 重要设计决定
 
 - 网页代理抓取前读 `robots.txt`，禁止路径直接拦；**没有 robots.txt 视为不允许**（按站点缓存 1 小时，UA `NokiaAssistantProxy`）。
+- 上述 robots 行为与 ssrf 拦截、端口白名单、套娃拦截等**所有影响「能否浏览」的判断**均为 `config.json` 的 `browse` 节开关（`respect_robots`、`robots_missing`、`robots_ttl`、`robots_ua`、`block_self`、`ssrf_guard`、`ssrf_ports`、`ssrf_proxy`、`ssrf_fake_ip`），默认值与写死时代行为一致，每次请求重读（5 秒缓存），改完免重启。
 - 抓取结果编码自动识别并统一转 UTF-8（HTTP 头 → HTML meta → 字符集探测）。
 - 代理不留 cookie：目标站 `Set-Cookie` 全部丢弃，不退传。
 - 禁止代理浏览本站自身（套娃）：目标 netloc 与当前 Host 相等，或本机地址同端口，直接拦。
@@ -69,7 +70,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 144 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 152 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。

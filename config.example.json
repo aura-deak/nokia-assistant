@@ -1,5 +1,16 @@
 {
   "privileged_users": ["示例用户名"],
   "rate_limit": {"ip_per_minute": 120, "user_per_minute": 60},
-  "captcha_fixed": ""
+  "captcha_fixed": "",
+  "browse": {
+    "respect_robots": true,
+    "robots_missing": "deny",
+    "robots_ttl": 3600,
+    "robots_ua": "NokiaAssistantProxy",
+    "block_self": true,
+    "ssrf_guard": true,
+    "ssrf_ports": [80, 443, 8080],
+    "ssrf_proxy": true,
+    "ssrf_fake_ip": true
+  }
 }
