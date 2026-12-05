@@ -64,6 +64,7 @@ check("主页显示登录用户", "测试用户" + SUFFIX in r.text, r.text)
 r2 = requests.get(BASE + "/logout", cookies=dict(s.cookies), allow_redirects=False)
 r3 = requests.get(BASE + "/")
 check("登出后未登录", "测试用户" not in r3.text)
+check("未登录可看主页公告板", "公告板" in r3.text and "登录" in r3.text, r3.text[:300])
 UNAME = "测试用户" + SUFFIX
 lt = requests.Session()
 lt.get(BASE + "/captcha.png")
@@ -821,6 +822,55 @@ for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss"]:
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
     check("页面 %s 体积<%sKB" % (path, 8), size_kb(r.text) < 8, size_kb(r.text))
+
+# ---- 7b. 公告板：管理员可发布/删除，未登录只读 ----
+write_cfg(admin_users=[UNAME])
+try:
+    # 普通登录用户看不到发布表单
+    r = s2.get(BASE + "/")
+    check("非管理员看不到发布表单", "发布公告" not in r.text, r.text[:300])
+    # 管理员发布（含换行，验证 nl2br 渲染）
+    r = s.post(BASE + "/announce/post", data={"content": "欢迎使用诺基亚助手！\n第一条公告。"},
+               allow_redirects=True)
+    check("管理员发布成功", "欢迎使用诺基亚助手" in r.text, r.text[:300])
+    check("公告换行渲染", "！<br>第一条公告。" in r.text, r.text[:300])
+    aidm = re.search(r"/announce/(\d+)/delete", r.text).group(1)
+    # 未登录也能看到公告（只读）
+    r = requests.get(BASE + "/")
+    check("未登录可读公告", "欢迎使用诺基亚助手" in r.text, r.text[:300])
+    check("未登录无删除按钮", "/announce/%s/delete" % aidm not in r.text, r.text[:300])
+    # 非管理员不能发也不能删
+    r = s2.post(BASE + "/announce/post", data={"content": "越权发布"},
+                allow_redirects=True)
+    check("非管理员发布被拦", "越权发布" not in s2.get(BASE + "/").text
+          and "无权限" in r.text, r.text[:300])
+    # 空内容与超长内容被拦
+    r = s.post(BASE + "/announce/post", data={"content": "  "})
+    check("空公告被拦", "不能为空" in r.text, r.text[:200])
+    r = s.post(BASE + "/announce/post", data={"content": "长" * 301})
+    check("超长公告被拦", "不能超过" in r.text, r.text[:200])
+    # 分页：发 8 条 → 9 条总量 → 6/页 → 2 页
+    for _i in range(8):
+        s.post(BASE + "/announce/post", data={"content": "批量公告%d" % _i})
+    r = s.get(BASE + "/?page=2")
+    check("公告分页第2页", "第2/2页" in r.text, r.text[:300])
+    check("公告主页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    r = s.get(BASE + "/?page=3")
+    check("公告越界页回末页", "第2/2页" in r.text, r.text[:300])
+    # 删除
+    r = s.post(BASE + "/announce/%s/delete" % aidm, allow_redirects=True)
+    check("管理员删除公告", "欢迎使用诺基亚助手" not in r.text, r.text[:300])
+    # 清理批量公告
+    while True:
+        r = s.get(BASE + "/")
+        m3 = re.search(r"/announce/(\d+)/delete", r.text)
+        if not m3:
+            break
+        s.post(BASE + "/announce/%s/delete" % m3.group(1))
+    check("公告清理完毕", "批量公告" not in s.get(BASE + "/").text, "")
+finally:
+    write_cfg()
+check("管理员配置已还原", "admin_users" not in open(CFG_PATH, encoding="utf-8").read(), "")
 
 # ---- 8. IP 与用户名双维度限流（最后执行，避免影响其它测试）----
 write_cfg(rate_limit={"ip_per_minute": 1000000, "user_per_minute": 4})

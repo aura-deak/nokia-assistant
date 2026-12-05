@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS rss_feeds (
     url TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -121,6 +127,12 @@ def _migrate(con):
         user_id INTEGER NOT NULL,
         title TEXT NOT NULL,
         url TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
+    con.execute("""CREATE TABLE IF NOT EXISTS announcements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        author TEXT NOT NULL,
+        content TEXT NOT NULL,
         created_at TEXT NOT NULL
     )""")
     cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]

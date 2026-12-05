@@ -84,6 +84,8 @@
 
 账号全站共用一次登录，签名 Cookie 有效期 30 天。注册和登录都要填图形验证码，由 easy-captcha 生成，120×40 PNG，用完即作废。全站按 IP 和用户名两个维度限流，默认每分钟 120 次和 60 次，额度写在 `config.json` 里。数据存在 SQLite（`data/nokia.db`），小说正文单独存成 UTF-8 文本文件，放在 `data/novels/`。
 
+主页是公告板：未登录也能看公告（只读），看完再引导登录；`config.json` 里 `admin_users` 列出的账号登录后可以发布和删除公告（纯文本，换行保留，每条 300 字内，每页 6 条自动分页），配置每次请求都重读，改完免重启。
+
 ## 运行
 
 ```sh
@@ -104,12 +106,14 @@ PORT=8080 ./run.sh  # 换端口
 ```json
 {
   "privileged_users": ["Alice"],
+  "admin_users": ["Bob"],
   "rate_limit": {"ip_per_minute": 120, "user_per_minute": 60},
   "captcha_fixed": ""
 }
 ```
 
 - `privileged_users`：特权用户名，可以用 magpie 模型，账号容量不限量。
+- `admin_users`：管理员用户名，可在主页公告板发布/删除公告；与特权用户相互独立。
 - `rate_limit`：限流额度，缺哪项就用默认值。
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
 
@@ -124,7 +128,7 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tests/test_flow.py       # 端到端测试
 ```
 
-测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 185 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、共享配额限制、SearXNG 搜索、天气、RSS 订阅与分页，以及每个页面无 CSS/JS 且小于 8KB。
+测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 200 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、共享配额限制、公告板、SearXNG 搜索、天气、RSS 订阅与分页，以及每个页面无 CSS/JS 且小于 8KB。
 
 ## 已知限制
 
@@ -148,6 +152,7 @@ rss.py        RSS 阅读器（feedparser）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
+announce.py   主页公告板（管理员发布/删除）
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数

@@ -28,6 +28,7 @@ rss.py        RSS 阅读器（feedparser，复用浏览防护）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
+announce.py   主页公告板（管理员发布/删除）
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
@@ -39,7 +40,7 @@ tests/        端到端测试与 mock 服务
 
 - SQLite：`data/nokia.db`；小说正文：`data/novels/`。
 - `data/` 整个目录在 `.gitignore` 里，不进仓库。
-- `config.json`：`privileged_users`、`rate_limit`、`captcha_fixed`（测试用）。
+- `config.json`：`privileged_users`、`admin_users`、`rate_limit`、`captcha_fixed`（测试用）。
 - 密钥文件位置和结构见 `other.md` 和 `api_keys.example.json`。
 
 ## 重要设计决定
@@ -55,6 +56,7 @@ tests/        端到端测试与 mock 服务
 - 小说快照：诺基亚浏览器快照格式，内置 `nokia_read_novel` 的逆向成果。
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
+- 主页是公告板：未登录可只读看公告再引导登录；管理员为 `config.json` 的 `admin_users` 节（与 `privileged_users` 独立，每次请求重读），经 `/announce/post`、`/announce/<id>/delete` 管理，6 条/页、单条 300 字。
 
 ## 介绍视频
 
@@ -75,7 +77,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 185 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 200 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。

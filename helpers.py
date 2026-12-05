@@ -61,6 +61,22 @@ def is_privileged(username):
     return username in load_privileged()
 
 
+def load_admins():
+    """读取 config.json 的 admin_users（用户名列表），每次调用重读文件。
+    管理员可发布公告；与 privileged_users 相互独立。"""
+    try:
+        with open(CONFIG_PATH, "rb") as f:
+            cfg = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return []
+    users = cfg.get("admin_users") if isinstance(cfg, dict) else None
+    return users if isinstance(users, list) else []
+
+
+def is_admin(username):
+    return username in load_admins()
+
+
 def login_required(view):
     """页面需要登录；未登录跳登录页并记住来源。"""
     @functools.wraps(view)

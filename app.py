@@ -7,7 +7,7 @@ import secrets
 from flask import Flask, render_template, request, session, redirect, url_for
 
 from db import init_db, get_db, close_db
-from helpers import current_user, msg_page, register_filters
+from helpers import current_user, is_admin, msg_page, register_filters
 import auth
 import browse
 import aichat
@@ -15,6 +15,7 @@ import novels
 import tools
 import weather
 import rss
+import announce
 import game
 import ratelimit
 
@@ -55,14 +56,20 @@ def create_app():
     app.register_blueprint(tools.bp)
     app.register_blueprint(weather.bp)
     app.register_blueprint(rss.bp)
+    app.register_blueprint(announce.bp)
     app.register_blueprint(game.bp)
 
     @app.route("/")
     def index():
         user = current_user()
-        if user is None:  # 首页不放登录表单，未登录直接去登录页
-            return redirect(url_for("auth.login_page"))
-        return render_template("index.html", user=user)
+        try:
+            page = max(1, int(request.args.get("page", 1) or 1))
+        except ValueError:
+            page = 1
+        rows, page, total_pages = announce._list_page(get_db(), page)
+        admin = bool(user and is_admin(user["username"]))
+        return render_template("index.html", user=user, anns=rows, page=page,
+                               total_pages=total_pages, admin=admin)
 
     @app.context_processor
     def inject_user():

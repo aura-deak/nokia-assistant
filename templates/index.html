@@ -1,7 +1,37 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>诺基亚助手</h1>
+{% if not user %}
+<p>未登录。公告板无需登录即可阅读，登录后解锁全部功能。</p>
+<p>[<a href="/login">登录</a>] [<a href="/register">注册</a>]</p>
+{% else %}
 <p>欢迎回来，{{ user.username }}。账号状态全站同步。</p>
+{% endif %}
+<hr>
+<p><b>公告板</b>{% if page > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
+{% if anns %}
+{% for a in anns %}
+<p><b>{{ a.created_at }}</b> {{ a.author }}:<br>{{ a.content|nl2br }}</p>
+{% if admin %}
+<form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
+{% endif %}
+{% endfor %}
+{% if page > 1 %}[<a href="/?page={{ page - 1 }}">上一页</a>]{% endif %}
+{% if page < total_pages %}[<a href="/?page={{ page + 1 }}">下一页</a>]{% endif %}
+{% else %}
+<p>暂无公告。</p>
+{% endif %}
+{% if admin %}
+<hr>
+<p><b>发布公告</b>（管理员）</p>
+<form method="post" action="/announce/post">
+<p><textarea name="content" rows="3" cols="28"></textarea></p>
+<p><input type="submit" value="发布"></p>
+</form>
+{% endif %}
+{% if user %}
+<hr>
+<p><b>功能入口</b></p>
 <p><b>[1] <a href="/browse" accesskey="1">网页辅助浏览</a></b><br>
 由服务器代下载网页，去除样式/脚本/图片/注释并自动分页，小内存手机也能流畅打开。</p>
 <p><b>[2] <a href="/ai/" accesskey="2">AI 对话</a></b><br>
@@ -18,4 +48,5 @@ Open-Meteo 免费接口，中英文地名查询，当前天气加三天预报。
 订阅资讯源的更新，正文去掉格式纯文字阅读，自动分页。</p>
 <p><b>[8] <a href="/game" accesskey="8">52周奋斗</a></b><br>
 一周一次选择，休息还是奋斗，52 周攒成就的小游戏。</p>
+{% endif %}
 {% endblock %}
