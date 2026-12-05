@@ -294,9 +294,9 @@ def settings():
                            has_key=bool(settings["api_key"]))
 
 
-def _pick_model(user):
-    """从表单取模型标签并校验；非法则回退默认。"""
-    opts, default = model_options(user, _personal_model(user))
+def _pick_model(user, preferred=""):
+    """从表单取模型标签并校验；非法则回退默认（优先上次所用模型）。"""
+    opts, default = model_options(user, _personal_model(user), preferred)
     label = request.form.get("model") or ""
     if label not in dict(opts):
         label = default or ""
@@ -332,11 +332,11 @@ def new_conv():
     db = get_db()
     title = content[:20].replace("\n", " ")
     if user:
-        cur = db.execute("INSERT INTO conversations(user_id,guest_key,title,created_at,updated_at) "
-                         "VALUES(?,?,?,?,?)", (user["id"], "", title, now_str(), now_str()))
+        cur = db.execute("INSERT INTO conversations(user_id,guest_key,title,last_model,created_at,updated_at) "
+                         "VALUES(?,?,?,?,?,?)", (user["id"], "", title, model, now_str(), now_str()))
     else:
-        cur = db.execute("INSERT INTO conversations(user_id,guest_key,title,created_at,updated_at) "
-                         "VALUES(0,?,?,?,?)", (guest_key(), title, now_str(), now_str()))
+        cur = db.execute("INSERT INTO conversations(user_id,guest_key,title,last_model,created_at,updated_at) "
+                         "VALUES(0,?,?,?,?,?)", (guest_key(), title, model, now_str(), now_str()))
     cid = cur.lastrowid
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at) VALUES(?,?,?,?,?,?)",
                (cid, "user", content, model, "", now_str()))
@@ -370,7 +370,8 @@ def chat(cid):
         else:
             m["elapsed"] = 0
         msgs.append(m)
-    opts, default_model = model_options(user, _personal_model(user))
+    opts, default_model = model_options(user, _personal_model(user),
+                                        conv["last_model"] or "")
     auto_refresh = any(m["status"] == "pending" for m in msgs)
     gen_state = "done"
     for m in reversed(msgs):
@@ -392,7 +393,7 @@ def chat(cid):
 def send(cid):
     user = current_user()
     db = get_db()
-    _own_conv(db, cid, user)
+    conv = _own_conv(db, cid, user)
     content = (request.form.get("content") or "").strip()
     if not content:
         return redirect("/ai/c/%d" % cid)
@@ -401,12 +402,14 @@ def send(cid):
     blocked = _quota_block(user, len(content.encode("utf-8")))
     if blocked is not None:
         return blocked
-    model = _pick_model(user)
+    model = _pick_model(user, conv["last_model"] or "")
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at) VALUES(?,?,?,?,?,?)",
                (cid, "user", content, model, "", now_str()))
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at,started_at) "
                "VALUES(?,?,?,?,?,?,?)",
                (cid, "assistant", "", model, "pending", now_str(), time.time()))
+    db.execute("UPDATE conversations SET last_model=?, updated_at=? WHERE id=?",
+               (model, now_str(), cid))
     db.commit()
     _start_generation(cid)
     return redirect("/ai/c/%d" % cid)

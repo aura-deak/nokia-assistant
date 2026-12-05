@@ -375,17 +375,25 @@ CFG_PATH = os.path.join(BASE_DIR, "config.json")
 orig_keys = open(KEYS_PATH, encoding="utf-8").read()
 orig_cfg = open(CFG_PATH, encoding="utf-8").read()
 try:
-    # 临时换用测试密钥文件（免费组与 magpie 都指向本地 mock）
+    # 临时换用测试密钥文件（免费组与 magpie 都指向本地 mock；
+    # NVIDIA 组排第二，验证它会被排到列表最前并成为默认）
     with open(KEYS_PATH, "w", encoding="utf-8") as f:
         json.dump({
-            "free_groups": [{"name": "MockFree", "base_url": "http://127.0.0.1:5801/v1",
-                             "api_key": "test-key-123", "models": ["mock-a", "mock-b"]}],
+            "free_groups": [
+                {"name": "MockFree", "base_url": "http://127.0.0.1:5801/v1",
+                 "api_key": "test-key-123", "models": ["mock-a", "mock-b"]},
+                {"name": "NVIDIA NIM", "base_url": "http://127.0.0.1:5801/v1",
+                 "api_key": "test-key-123", "models": ["nv-h"]}],
             "magpie": {"name": "MockLocal", "base_url": "http://127.0.0.1:5801/v1",
                        "api_key": "test-key-123", "models": ["mock-b", "mag-x"]}
         }, f)
 
     r = requests.get(BASE + "/ai/")
     check("游客可进入AI页", "游客模式" in r.text and "免费·mock-a" in r.text, r.text)
+    # NVIDIA 组排最前并默认选中
+    opts_html = re.findall(r'<option value="([^"]+)"', r.text)
+    check("NVIDIA模型排列表首位", opts_html and opts_html[0] == "free:nv-h", str(opts_html))
+    check("NVIDIA模型默认选中", 'value="free:nv-h" selected' in r.text, r.text[:300])
     check("未登录进不了设置页",
           requests.get(BASE + "/ai/settings", allow_redirects=False).status_code == 302)
 
@@ -413,14 +421,25 @@ try:
     check("后台生成完成可刷新查看", "收到你的消息" in r.text and "第二行用于测试换行渲染" in r.text, r.text)
     check("生成是异步的(先pending后完成)", pending, r0.text)
     check("多行转<br>", "第二行用于测试换行渲染。" in r.text and "<br>" in r.text, r.text)
-    check("默认用个人接口模型", "模型=mock-a" in r.text, r.text)
+    check("新会话默认用个人接口模型", "模型=mock-a" in r.text, r.text)
     check("显示所用模型标签", "模型: 我的接口" in r.text, r.text)
     check("对话页面小(%sKB)" % size_kb(r.text), size_kb(r.text) < 10, "")
 
-    r = s.post(chat_url + "/send", data={"content": "第二条"}, allow_redirects=False)
+    # 上一轮指定的模型成为下一轮默认并置顶
+    r = s.post(chat_url + "/send", data={"content": "第二条", "model": "free:mock-b"},
+               allow_redirects=False)
     time.sleep(3)
     r = s.get(chat_url)
     check("续聊成功", "「第二条」" in r.text, r.text)
+    check("续聊用所选模型", "模型: 免费·mock-b" in r.text, r.text[:400])
+    opts_html = re.findall(r'<option value="([^"]+)"', r.text)
+    check("上次所选模型排列表首位", opts_html and opts_html[0] == "free:mock-b", str(opts_html))
+    check("上次所选模型默认选中", 'value="free:mock-b" selected' in r.text, r.text[:300])
+    # 不带模型再发一条：沿用会话上次的模型（mock-b）
+    r = s.post(chat_url + "/send", data={"content": "第三条不带模型"})
+    time.sleep(3)
+    r = s.get(chat_url)
+    check("不带模型沿用上次选择", "模型: 免费·mock-b" in r.text, r.text[:400])
     check("聊天页有跳转锚点", 'href="#m' in r.text and 'id="m' in r.text, r.text[:300])
     m_last = re.search(r'href="#m(\d+)"', r.text)
     m_anchor = re.search(r'id="m(\d+)"', r.text)
@@ -460,7 +479,7 @@ try:
                 allow_redirects=False)
     time.sleep(3)
     r = s2.get(BASE + r.headers["Location"])
-    check("非特权用户magpie回退免费模型", "模型=mock-a" in r.text and "模型=mock-b" not in r.text,
+    check("非特权用户magpie回退免费模型", "模型=nv-h" in r.text and "模型=mock-b" not in r.text,
           r.text[:400])
 
     # 特权用户（config.json）可用 magpie

@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     user_id INTEGER NOT NULL,
     guest_key TEXT DEFAULT '',
     title TEXT DEFAULT '新会话',
+    last_model TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -123,6 +124,8 @@ def _migrate(con):
     cols = [r[1] for r in con.execute("PRAGMA table_info(conversations)")]
     if "guest_key" not in cols:
         con.execute("ALTER TABLE conversations ADD COLUMN guest_key TEXT DEFAULT ''")
+    if "last_model" not in cols:
+        con.execute("ALTER TABLE conversations ADD COLUMN last_model TEXT DEFAULT ''")
     con.execute("""CREATE TABLE IF NOT EXISTS rss_feeds (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,

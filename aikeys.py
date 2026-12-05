@@ -38,23 +38,41 @@ def _magpie():
 
 
 def _free_options():
-    return [("free:" + m, "免费·" + m)
-            for g in _free_groups() for m in (g.get("models") or [])]
+    """免费组模型选项，NVIDIA NIM 组排最前并作为默认。"""
+    out = []
+    for g in _free_groups():
+        is_nv = "nvidia" in (g.get("name") or "").lower() or \
+            "nvidia" in (g.get("base_url") or "").lower()
+        for m in (g.get("models") or []):
+            out.append((is_nv, "free:" + m, "免费·" + m))
+    out.sort(key=lambda t: not t[0])       # nvidia 组在前，其余保持原顺序
+    return [(v, l) for _, v, l in out]
 
 
 def _magpie_options():
     return [("magpie:" + m, "本地·" + m) for m in (_magpie().get("models") or [])]
 
 
-def model_options(user, personal_model):
-    """当前用户可用的模型选项 [(value, label)] 与默认选中值。"""
+def _options_with_preferred(user, personal_model, preferred):
+    """可用模型选项 [(value,label)]；preferred 是上次所用模型，有效则置顶并默认选中。
+    默认优先级：上次所用 > 个人接口 > NVIDIA 免费模型（无 nvidia 组时退回第一项）。"""
     opts = []
     if user and personal_model:
         opts.append(("personal", "我的接口·" + personal_model))
-    opts.extend(_free_options())
+    opts.extend(_free_options())       # NVIDIA 组已在免费组内排最前
     if user and is_privileged(user["username"]):
         opts.extend(_magpie_options())
-    return opts, (opts[0][0] if opts else None)
+    default = opts[0][0] if opts else None
+    if preferred and preferred in dict(opts):
+        rest = [o for o in opts if o[0] != preferred]
+        opts = [[o for o in opts if o[0] == preferred][0]] + rest
+        default = preferred
+    return opts, default
+
+
+def model_options(user, personal_model, preferred=""):
+    """当前用户可用的模型选项 [(value, label)] 与默认选中值。"""
+    return _options_with_preferred(user, personal_model, preferred or "")
 
 
 def valid_label(label, user, personal_model):

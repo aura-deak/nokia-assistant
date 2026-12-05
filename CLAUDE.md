@@ -54,7 +54,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 禁止代理浏览本站自身（套娃）：目标 netloc 与当前 Host 相等，或本机地址同端口，直接拦。
 - 内置搜索走 SearXNG JSON API（`config.json` 的 `searxng_url`，5 秒热读），不再抓 wiby.me 结果页。
 - 浏览页内置 10 个资讯站快捷入口（写死在 `browse.py` 的 `_DEFAULT_LINKS`）；用户自定义入口存 `quick_links` 表。
-- AI 生成走 Pydantic AI（`pydantic-ai-slim[openai]`）：后台线程跑 agent，结束后一次性写库；状态 `pending/done`，出错也落 done 并以「生成失败: 」开头标注（可重试），页面自动刷新。
+- AI 生成走 Pydantic AI（`pydantic-ai-slim[openai]`）：后台线程跑 agent，结束后一次性写库；状态 `pending/done`，出错也落 done 并以「生成失败: 」开头标注（可重试），页面自动刷新。模型默认选 NVIDIA 组（免费组内排最前，个人接口优先于 NVIDIA）；会话记住上次所选模型（`conversations.last_model`），下一轮默认选中并置顶。
 - 小说快照：诺基亚浏览器快照格式，内置 `nokia_read_novel` 的逆向成果。
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
@@ -80,7 +80,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 210 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 216 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。
