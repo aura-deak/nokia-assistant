@@ -1,11 +1,16 @@
 """意见反馈：登录用户提交，管理员（config.json admin_users）查看。
 内容存 SQLite feedback 表，每条 500 字内，纯文本换行保留。
-管理员查看页 12 条/页，可逐条删除。"""
+管理员查看页 12 条/页，可逐条删除。
+另有带鉴权的 JSON API（GET /api/feedback、DELETE /api/feedback/<id>）：
+密钥存 config.json 的 api_keys.feedback，每次请求热读；供 GitHub Actions
+定时把反馈转成 issue。"""
+
+import json
 
 from flask import Blueprint, redirect, request
 
 from db import get_db
-from helpers import current_user, is_admin, login_required, msg_page, now_str
+from helpers import api_authorized, current_user, is_admin, login_required, msg_page, now_str
 
 bp = Blueprint("feedback", __name__)
 
@@ -78,3 +83,33 @@ def admin_delete(fid):
     db.execute("DELETE FROM feedback WHERE id=?", (fid,))
     db.commit()
     return redirect("/admin/feedback")
+
+
+def _api_json(payload, status):
+    return json.dumps(payload, ensure_ascii=False), status, \
+        {"Content-Type": "application/json"}
+
+
+@bp.route("/api/feedback", methods=["GET"])
+def api_list():
+    """带鉴权拉取全部反馈（新在前）：[{id, username, content, created_at}]。"""
+    if not api_authorized("feedback"):
+        return _api_json({"ok": False, "error": "unauthorized"}, 401)
+    db = get_db()
+    rows = db.execute(
+        "SELECT id, username, content, created_at FROM feedback ORDER BY id DESC"
+    ).fetchall()
+    return _api_json({"ok": True, "items": [dict(r) for r in rows]}, 200)
+
+
+@bp.route("/api/feedback/<int:fid>", methods=["DELETE"])
+def api_delete(fid):
+    """带鉴权删除单条反馈（转成 issue 后调用，腾空反馈箱）。"""
+    if not api_authorized("feedback"):
+        return _api_json({"ok": False, "error": "unauthorized"}, 401)
+    db = get_db()
+    cur = db.execute("DELETE FROM feedback WHERE id=?", (fid,))
+    db.commit()
+    if cur.rowcount == 0:
+        return _api_json({"ok": False, "error": "not_found"}, 404)
+    return _api_json({"ok": True}, 200)

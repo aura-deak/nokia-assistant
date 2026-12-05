@@ -92,6 +92,8 @@
 
 登录用户可通过「意见反馈」（`/feedback`）把问题或建议发给管理员：纯文本、单条 500 字内、换行保留；管理员在 `/admin/feedback` 查看（12 条一页，新在前）并可逐条删除。
 
+反馈另有带鉴权的 API：`GET /api/feedback` 拉取全部（新在前）、`DELETE /api/feedback/<id>` 删除单条，密钥存 `config.json` 的 `api_keys.feedback`（热读），配套 `.github/workflows/feedback.yml` 每周五 17:00（北京时间）跑一次，把反馈逐条转成 GitHub issue 后删除原条目、腾空反馈箱；站点地址存 GitHub secrets 的 `FEEDBACK_URL` 和 `FEEDBACK_API_KEY`。
+
 ## 运行
 
 ```sh
@@ -115,7 +117,7 @@ PORT=8080 ./run.sh  # 换端口
   "admin_users": ["Bob"],
   "rate_limit": {"ip_per_minute": 120, "user_per_minute": 60},
   "captcha_fixed": "",
-  "api_keys": {"announce": "长随机串"}
+  "api_keys": {"announce": "长随机串", "feedback": "另一条长随机串"}
 }
 ```
 
@@ -123,7 +125,7 @@ PORT=8080 ./run.sh  # 换端口
 - `admin_users`：管理员用户名，可在主页公告板发布/删除公告、访问 `/admin/stats` 用户统计页；与特权用户相互独立。
 - `rate_limit`：限流额度，缺哪项就用默认值。
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
-- `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告（GitHub Actions 发版本日志用），不配即该 API 一律 401；同节以后可再放其它 API 的密钥。
+- `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告、`feedback` 供 `GET/DELETE /api/feedback` 拉取与删除反馈（GitHub Actions 用），不配即对应 API 一律 401。
 
 `data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表；`magpie` 是一组同样的字段。文件权限建议 600。
 
@@ -161,7 +163,7 @@ game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
 announce.py   主页公告板（管理员发布/删除 + 鉴权 API）
-feedback.py   意见反馈（用户提交、管理员查看/删除）
+feedback.py   意见反馈（用户提交、管理员查看/删除 + 鉴权 API）
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数

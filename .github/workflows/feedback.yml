@@ -1,0 +1,62 @@
+name: Feedback to GitHub Issues
+
+on:
+  schedule:
+    # 每周五 17:00（北京时间）= 周五 09:00 UTC
+    - cron: "0 9 * * 5"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  feedback-to-issues:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # 拉全部反馈（新在前），逐条转 issue 后按 id 删除，转完即腾空反馈箱
+      - name: Fetch feedback via API
+        env:
+          FEEDBACK_URL: ${{ secrets.FEEDBACK_URL }}
+          FEEDBACK_API_KEY: ${{ secrets.FEEDBACK_API_KEY }}
+        run: |
+          python3 <<'PY'
+          import json, os, urllib.request
+          req = urllib.request.Request(os.environ["FEEDBACK_URL"], method="GET",
+                                       headers={"X-Api-Key": os.environ["FEEDBACK_API_KEY"]})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              data = json.loads(r.read().decode())
+          if not data.get("ok"):
+              raise SystemExit("API error: " + json.dumps(data)[:200])
+          with open(os.environ["RUNNER_TEMP"] + "/feedback.json", "w", encoding="utf-8") as f:
+              json.dump(data["items"], f, ensure_ascii=False)
+          print("fetched", len(data["items"]), "feedback items")
+          PY
+
+      - name: Create issues and clear feedback
+        env:
+          FEEDBACK_URL: ${{ secrets.FEEDBACK_URL }}
+          FEEDBACK_API_KEY: ${{ secrets.FEEDBACK_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 <<'PY'
+          import json, os, subprocess, urllib.request
+          url = os.environ["FEEDBACK_URL"]
+          key = os.environ["FEEDBACK_API_KEY"]
+          base = url.rsplit("/", 1)[0]  # /api/feedback → /api/feedback/<id> 前缀
+          with open(os.environ["RUNNER_TEMP"] + "/feedback.json", encoding="utf-8") as f:
+              items = json.load(f)
+          for it in reversed(items):  # 旧在前建，issue 顺序与提交顺序一致
+              title = "反馈 #%d %s" % (it["id"], it["username"])
+              body = "提交人：%s\n时间：%s\n\n%s" % (it["username"], it["created_at"], it["content"])
+              subprocess.run(["gh", "issue", "create", "--title", title, "--body", body],
+                             check=True)
+              req = urllib.request.Request("%s/%d" % (base, it["id"]), method="DELETE",
+                                           headers={"X-Api-Key": key})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  r.read()
+              print("issue created for feedback #%d" % it["id"])
+          print("done,", len(items), "issues")
+          PY

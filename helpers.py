@@ -77,6 +77,39 @@ def is_admin(username):
     return username in load_admins()
 
 
+def api_key(name):
+    """读 config.json 的 api_keys.<name>，每次调用重读文件（改完免重启）。"""
+    try:
+        with open(CONFIG_PATH, "rb") as f:
+            cfg = json.loads(f.read().decode("utf-8"))
+        keys = cfg.get("api_keys")
+        if isinstance(keys, dict):
+            k = keys.get(name)
+            if isinstance(k, str) and k.strip():
+                return k.strip()
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def api_authorized(name):
+    """校验请求携带的 API 密钥：X-Api-Key 或 Authorization: Bearer。
+    未配置该密钥时一律不通过。用 hmac.compare_digest 恒时比较。"""
+    import hmac as _hmac
+    import re as _re
+    expected = api_key(name)
+    if not expected:
+        return False
+    got = (request.headers.get("X-Api-Key") or "").strip()
+    if not got:
+        auth = (request.headers.get("Authorization") or "").strip()
+        m = _re.match(r"(?i)^bearer\s+(.+)$", auth)
+        if m:
+            got = m.group(1).strip()
+    return bool(got) and _hmac.compare_digest(got.encode("utf-8"),
+                                              expected.encode("utf-8"))
+
+
 def login_required(view):
     """页面需要登录；未登录跳登录页并记住来源。"""
     @functools.wraps(view)

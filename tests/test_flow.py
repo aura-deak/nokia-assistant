@@ -983,6 +983,34 @@ try:
             break
         s.post(BASE + "/admin/feedback/%s/delete" % m4.group(1))
     check("反馈清理完毕", "批量反馈" not in s.get(BASE + "/admin/feedback").text, "")
+    # 7d-2. 反馈拉取/删除 API：密钥鉴权（api_keys.feedback，热读）
+    write_cfg(admin_users=[UNAME], api_keys={"feedback": "test-feedback-key"})
+    s2.post(BASE + "/feedback/submit", data={"content": "API拉取的反馈内容。"})
+    r = requests.get(BASE + "/api/feedback", proxies={"http": None, "https": None})
+    check("API无密钥401", r.status_code == 401 and r.json()["error"] == "unauthorized", r.text[:200])
+    r = requests.get(BASE + "/api/feedback", headers={"X-Api-Key": "wrong"},
+                     proxies={"http": None, "https": None})
+    check("API错密钥401", r.status_code == 401, r.text[:200])
+    r = requests.get(BASE + "/api/feedback", headers={"X-Api-Key": "test-feedback-key"},
+                     proxies={"http": None, "https": None})
+    j = r.json()
+    check("API拉取列表", r.status_code == 200 and j["ok"] is True
+          and any("API拉取的反馈内容" in i["content"] for i in j["items"]), r.text[:300])
+    fid = next(i["id"] for i in j["items"] if "API拉取的反馈内容" in i["content"])
+    r = requests.delete(BASE + "/api/feedback/%d" % fid, headers={"X-Api-Key": "wrong"},
+                        proxies={"http": None, "https": None})
+    check("API错密钥删除401", r.status_code == 401, r.text[:200])
+    r = requests.delete(BASE + "/api/feedback/99999", headers={"X-Api-Key": "test-feedback-key"},
+                        proxies={"http": None, "https": None})
+    check("API删除不存在404", r.status_code == 404 and r.json()["error"] == "not_found", r.text[:200])
+    r = requests.delete(BASE + "/api/feedback/%d" % fid,
+                        headers={"Authorization": "Bearer test-feedback-key"},
+                        proxies={"http": None, "https": None})
+    check("API Bearer删除", r.status_code == 200 and r.json()["ok"] is True, r.text[:200])
+    r = requests.get(BASE + "/api/feedback", headers={"X-Api-Key": "test-feedback-key"},
+                     proxies={"http": None, "https": None})
+    check("API删除后列表清空", all("API拉取的反馈内容" not in i["content"] for i in r.json()["items"]),
+          r.text[:300])
 finally:
     write_cfg()
 check("管理员配置已还原", "admin_users" not in open(CFG_PATH, encoding="utf-8").read(), "")

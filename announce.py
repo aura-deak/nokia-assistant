@@ -9,7 +9,7 @@ import json
 from flask import Blueprint, redirect, request
 
 from db import get_db
-from helpers import CONFIG_PATH, current_user, is_admin, login_required, msg_page, now_str
+from helpers import api_authorized, current_user, is_admin, login_required, msg_page, now_str
 
 bp = Blueprint("announce", __name__)
 
@@ -42,45 +42,11 @@ def admin_required(view):
     return wrapped
 
 
-def _api_key(name):
-    """读 config.json 的 api_keys.<name>，每次调用重读文件（改完免重启）。"""
-    try:
-        with open(CONFIG_PATH, "rb") as f:
-            cfg = json.loads(f.read().decode("utf-8"))
-        keys = cfg.get("api_keys")
-        if isinstance(keys, dict):
-            k = keys.get(name)
-            if isinstance(k, str) and k.strip():
-                return k.strip()
-    except (OSError, ValueError):
-        pass
-    return ""
-
-
-def _authorized(name):
-    """校验请求携带的密钥：X-Api-Key 或 Authorization: Bearer。"""
-    expected = _api_key(name)
-    if not expected:
-        return False
-    got = request.headers.get("X-Api-Key", "").strip()
-    if not got:
-        auth = (request.headers.get("Authorization") or "").strip()
-        if auth.lower().startswith("bearer "):
-            got = auth[7:].strip()
-    return bool(got) and _consteq(got, expected)
-
-
-def _consteq(a, b):
-    """恒时比较，避免时序侧信道。"""
-    import hmac
-    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
-
-
 @bp.route("/api/announce", methods=["POST"])
 def api_post():
     """带鉴权的公告发布 API（JSON）：{author?, content}。
     密钥：config.json api_keys.announce；X-Api-Key 或 Bearer 携带。"""
-    if not _authorized("announce"):
+    if not api_authorized("announce"):
         return json.dumps({"ok": False, "error": "unauthorized"}), 401, \
             {"Content-Type": "application/json"}
     try:
