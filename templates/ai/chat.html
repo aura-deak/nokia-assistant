@@ -2,7 +2,7 @@
 {% block title %}{{ conv.title }} - AI 对话{% endblock %}
 {% block head %}{% if auto_refresh %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
 {% block body %}
-<p>[<a href="/ai/">返回列表</a>] [<a href="/ai/c/{{ conv.id }}">刷新本页</a>]
+<p>[<a href="/ai/">返回列表</a>] [<a href="/ai/c/{{ conv.id }}">手动刷新</a>]{% if last_user_mid %} [<a href="#m{{ last_user_mid }}">跳到最新提问</a>]{% endif %}
 {% if gen_state == 'pending' %}| 状态: 等待中
 {% elif gen_state == 'error' %}| 状态: 出错
 {% else %}| 状态: 已完成{% endif %}</p>
@@ -10,7 +10,7 @@
 <h2>{{ conv.title }}</h2>
 {% for m in msgs %}
 {% if m.role == 'user' %}
-<p><b>你:</b> {{ m.content|nl2br }}</p>
+<p{% if m.id == last_user_mid %} id="m{{ m.id }}"{% endif %}><b>你:</b> {{ m.content|nl2br }}</p>
 {% elif m.status == 'pending' %}
 <p><b>AI:</b> （AI 正在生成，请稍候… {{ m.elapsed }}s）</p>
 {% elif m.failed %}

@@ -421,6 +421,12 @@ try:
     time.sleep(3)
     r = s.get(chat_url)
     check("续聊成功", "「第二条」" in r.text, r.text)
+    check("聊天页有跳转锚点", 'href="#m' in r.text and 'id="m' in r.text, r.text[:300])
+    m_last = re.search(r'href="#m(\d+)"', r.text)
+    m_anchor = re.search(r'id="m(\d+)"', r.text)
+    check("锚点指向最后一条用户消息", m_last and m_anchor and m_last.group(1) == m_anchor.group(1),
+          r.text[:300])
+    check("聊天页手动刷新文案", "手动刷新" in r.text and "刷新本页" not in r.text, r.text[:300])
 
     # 游客：免登录使用免费模型
     g = requests.Session()

@@ -80,7 +80,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 207 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 210 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。

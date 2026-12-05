@@ -377,9 +377,15 @@ def chat(cid):
         if m["role"] == "assistant":
             gen_state = "error" if m["failed"] else (m["status"] or "done")
             break
+    # 最后一条用户消息的位置：聊天页顶部提供锚点直达，长对话不用翻半天
+    last_user_mid = 0
+    for m in msgs:
+        if m["role"] == "user":
+            last_user_mid = m["id"]
     return render_template("ai/chat.html", conv=conv, msgs=msgs,
                            opts=opts, default_model=default_model,
-                           auto_refresh=auto_refresh, gen_state=gen_state)
+                           auto_refresh=auto_refresh, gen_state=gen_state,
+                           last_user_mid=last_user_mid)
 
 
 @bp.route("/c/<int:cid>/send", methods=["POST"])
