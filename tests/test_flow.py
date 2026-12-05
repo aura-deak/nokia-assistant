@@ -642,14 +642,25 @@ finally:
 check("config.json已还原", json.loads(open(CONFIG_PATH, encoding="utf-8").read())
       == json.loads(orig_cfg), "")
 
-# ---- 6. 页面全局检查 ----
+# ---- 6. 网页搜索（SearXNG API，本地 docker 实例 127.0.0.1:8888）----
+r = s.get(BASE + "/search")
+check("搜索页可访问", "SearXNG" in r.text, r.text[:300])
+r = s.get(BASE + "/search", params={"q": "诺基亚"})
+check("SearXNG搜索返回结果", "诺基亚" in r.text and "/browse?url=" in r.text,
+      r.text[:300])
+check("搜索结果页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+r = s.get(BASE + "/browse/search", params={"q": "诺基亚"}, allow_redirects=False)
+check("浏览页搜索跳转到/search", r.status_code == 302
+      and "/search?q=" in r.headers.get("Location", ""), str(r.status_code))
+
+# ---- 7. 页面全局检查 ----
 for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel"]:
     r = s.get(BASE + path)
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
     check("页面 %s 体积<%sKB" % (path, 8), size_kb(r.text) < 8, size_kb(r.text))
 
-# ---- 7. IP 与用户名双维度限流（最后执行，避免影响其它测试）----
+# ---- 8. IP 与用户名双维度限流（最后执行，避免影响其它测试）----
 write_cfg(rate_limit={"ip_per_minute": 1000000, "user_per_minute": 4})
 rl = requests.Session()
 rl.get(BASE + "/captcha.png")

@@ -22,7 +22,7 @@ browse.py     网页抓取、清洗、分页
 aichat.py     AI 对话（Pydantic AI）
 novels.py     云小说（含快照下载与 TXT 转换）
 snapshot.py   诺基亚浏览器快照格式
-tools.py      词典（中英）+ 翻译 + 维基搜索
+tools.py      词典（中英）+ 翻译 + 搜索（SearXNG JSON API）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
@@ -46,7 +46,7 @@ tests/        端到端测试与 mock 服务
 - 抓取结果编码自动识别并统一转 UTF-8（HTTP 头 → HTML meta → 字符集探测）。
 - 代理不留 cookie：目标站 `Set-Cookie` 全部丢弃，不退传。
 - 禁止代理浏览本站自身（套娃）：目标 netloc 与当前 Host 相等，或本机地址同端口，直接拦。
-- 内置搜索用 wiby.me（主流引擎 robots 都禁搜索路径）。
+- 内置搜索走 SearXNG JSON API（`config.json` 的 `searxng_url`，5 秒热读），不再抓 wiby.me 结果页。
 - 浏览页内置 10 个资讯站快捷入口（写死在 `browse.py` 的 `_DEFAULT_LINKS`）；用户自定义入口存 `quick_links` 表。
 - AI 生成走 Pydantic AI（`pydantic-ai-slim[openai]`）：后台线程跑 agent，结束后一次性写库；状态 `pending/done`，出错也落 done 并以「生成失败: 」开头标注（可重试），页面自动刷新。
 - 小说快照：诺基亚浏览器快照格式，内置 `nokia_read_novel` 的逆向成果。

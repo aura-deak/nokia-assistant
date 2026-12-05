@@ -14,7 +14,7 @@
 
 抓取用 [ssrfguard](https://pypi.org/project/ssrfguard/) 做防护：先把域名解析出来，校验每个地址，然后直连这个已验证的 IP，域名中途改指向骗不过去，重定向的每一跳同样检查；内网地址和 80/443/8080 以外的端口直接拒绝。
 
-抓取前会读取目标站点的 `robots.txt`，被禁止的路径直接拦下（按站点缓存 1 小时，UA 为 `NokiaAssistantProxy`）；**没有 robots.txt 的站点视为不允许抓取**。页面编码自动识别并统一转 UTF-8（HTTP 头声明 → HTML meta 声明 → 字符集探测），老站的 GBK/GB2312 不会乱码。主流搜索引擎的 robots.txt 都禁止抓搜索路径，内置搜索因此用 [wiby.me](https://wiby.me/)——它对通用 UA 开放 `/?q=` 搜索，本身就是收录老式轻量网页的搜索引擎。
+抓取前会读取目标站点的 `robots.txt`，被禁止的路径直接拦下（按站点缓存 1 小时，UA 为 `NokiaAssistantProxy`）；**没有 robots.txt 的站点视为不允许抓取**。页面编码自动识别并统一转 UTF-8（HTTP 头声明 → HTML meta 声明 → 字符集探测），老站的 GBK/GB2312 不会乱码。
 
 上述所有影响「能否浏览」的判断都做成了 `config.json` 里 `browse` 节的开关（默认值即上述行为，改完免重启生效）：`respect_robots` 是否遵循 robots；`robots_missing` 无 robots.txt 时 `deny`（拒）或 `allow`（放）；`robots_ttl`/`robots_ua` robots 缓存秒数与 UA；`block_self` 是否禁止套娃浏览本站自身；`ssrf_guard` 是否拦截内网/保留地址（关掉后协议、端口、localhost 主机名校验仍保留）；`ssrf_ports` 允许端口列表；`ssrf_proxy` 是否允许走系统代理；`ssrf_fake_ip` 是否放行 Clash fake-ip 网段 `198.18.0.0/15`。
 
@@ -55,7 +55,7 @@
 <details>
 <summary><b>词典与搜索</b>（<code>/dict</code>、<code>/search</code>）</summary>
 
-都走免费公开接口、不需要密钥。词典用 dictionaryapi.dev，支持中英双向查词和翻译；搜索用中文维基百科的开放 API 返回词条摘要，点进结果后由网页辅助浏览打开。需要登录，避免被滥用。
+都走免费公开接口、不需要密钥。词典用有道 jsonapi，支持中英双向查词和翻译。搜索走自托管 [SearXNG](https://docs.searxng.org/) 的 JSON API（`format=json`），不再抓搜索引擎结果页——直接拿结构化结果渲染，点开后由网页辅助浏览打开；实例地址在 `config.json` 的 `searxng_url` 配置（5 秒热读，改完免重启），测试时可用本地 docker 实例。需要登录，避免被滥用。
 
 </details>
 

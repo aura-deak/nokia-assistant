@@ -12,5 +12,6 @@
     "ssrf_ports": [80, 443, 8080],
     "ssrf_proxy": true,
     "ssrf_fake_ip": true
-  }
+  },
+  "searxng_url": "http://127.0.0.1:8888"
 }

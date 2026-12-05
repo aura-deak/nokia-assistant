@@ -688,10 +688,10 @@ def browse_search():
     q = (request.args.get("q") or "").strip()
     if not q:
         return render_template("browse/index.html", links=_all_links())
-    # 主流引擎的 robots.txt 都禁搜索路径；wiby.me 对通用 UA 开放 /?q= 搜索，
-    # 国内可直连，且本身是轻量老网页风格，适合功能机浏览。
-    url = "https://wiby.me/?q=" + quote(q, safe="")
-    return _redirect_proxy(url)
+    # 搜索改走 SearXNG JSON API（tools 模块渲染结构化结果页），
+    # 不再经代理抓 wiby.me 的结果页。
+    from flask import redirect
+    return redirect("/search?q=" + quote(q, safe=""))
 
 
 @bp.route("/browse/links/add", methods=["POST"])
@@ -723,9 +723,3 @@ def links_delete(lid):
     get_db().commit()
     from flask import redirect
     return redirect("/browse")
-
-
-def _redirect_proxy(url):
-    # 直接在服务端把搜索 URL 送入抓取（少一次跳转，功能机更快）
-    from flask import redirect
-    return redirect("/browse?url=" + quote(url, safe=""))
