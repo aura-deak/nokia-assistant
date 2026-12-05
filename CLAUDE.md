@@ -28,7 +28,7 @@ rss.py        RSS 阅读器（feedparser，复用浏览防护）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
-announce.py   主页公告板（管理员发布/删除）
+announce.py   主页公告板（管理员发布/删除 + 鉴权 API）
 feedback.py   意见反馈（用户提交、管理员查看/删除）
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
@@ -43,7 +43,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 
 - SQLite：`data/nokia.db`；小说正文：`data/novels/`。
 - `data/` 整个目录在 `.gitignore` 里，不进仓库。
-- `config.json`：`privileged_users`、`admin_users`、`rate_limit`、`captcha_fixed`（测试用）。
+- `config.json`：`privileged_users`、`admin_users`、`rate_limit`、`captcha_fixed`（测试用）、`api_keys`（API 密钥组）。
 - 密钥文件位置和结构见 `other.md` 和 `api_keys.example.json`。
 
 ## 重要设计决定
@@ -60,6 +60,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
 - 主页是公告板：未登录可只读看公告再引导登录；管理员为 `config.json` 的 `admin_users` 节（与 `privileged_users` 独立，每次请求重读），经 `/announce/post`、`/announce/<id>/delete` 管理，6 条/页、单条 300 字。
+- 公告发布 API：`POST /api/announce`（JSON `{author?, content}`），密钥存 `config.json` 的 `api_keys.announce`（热读），请求带 `X-Api-Key` 或 Bearer；`.github/workflows/announce.yml` 打 tag 时经它发版本日志（生成逻辑与 release 一致），站点地址在 GitHub secrets `ANNOUNCE_URL`/`ANNOUNCE_API_KEY`。
 - 用户活跃度：登录用户每次请求经限流中间件节流更新 `users.last_seen_at`（内存记号约 5 分钟一次，避免高频写库）；`/admin/stats` 为管理员统计页（总用户数、今日/近 7/近 30 天活跃、用户列表 12 条/页）。
 - 意见反馈：登录用户经 `/feedback` 提交（纯文本、单条 500 字内、换行保留），管理员经 `/admin/feedback` 查看（12 条/页）与删除，表 `feedback`。
 

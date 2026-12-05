@@ -893,6 +893,43 @@ try:
             break
         s.post(BASE + "/announce/%s/delete" % m3.group(1))
     check("公告清理完毕", "批量公告" not in s.get(BASE + "/").text, "")
+    # 7b-2. 公告发布 API：密钥鉴权（api_keys.announce，热读）
+    write_cfg(admin_users=[UNAME], api_keys={"announce": "test-announce-key"})
+    r = requests.post(BASE + "/api/announce", json={"content": "无密钥发布"},
+                      proxies={"http": None, "https": None})
+    check("API无密钥401", r.status_code == 401 and r.json()["error"] == "unauthorized", r.text[:200])
+    r = requests.post(BASE + "/api/announce", json={"content": "错密钥发布"},
+                      headers={"X-Api-Key": "wrong"}, proxies={"http": None, "https": None})
+    check("API错密钥401", r.status_code == 401 and r.json()["error"] == "unauthorized", r.text[:200])
+    r = requests.post(BASE + "/api/announce", data=b"not json",
+                      headers={"X-Api-Key": "test-announce-key"}, proxies={"http": None, "https": None})
+    check("API非JSON400", r.status_code == 400 and r.json()["error"] == "bad_request", r.text[:200])
+    r = requests.post(BASE + "/api/announce", json={"content": "   "},
+                      headers={"X-Api-Key": "test-announce-key"}, proxies={"http": None, "https": None})
+    check("API空内容400", r.status_code == 400 and r.json()["error"] == "empty_content", r.text[:200])
+    r = requests.post(BASE + "/api/announce", json={"content": "长" * 301},
+                      headers={"X-Api-Key": "test-announce-key"}, proxies={"http": None, "https": None})
+    check("API超长400", r.status_code == 400 and r.json()["error"] == "too_long", r.text[:200])
+    r = requests.post(BASE + "/api/announce",
+                      json={"author": "发布机器人", "content": "API发布公告内容。"},
+                      headers={"Authorization": "Bearer test-announce-key"},
+                      proxies={"http": None, "https": None})
+    check("API Bearer发布201", r.status_code == 201 and r.json()["ok"] is True, r.text[:200])
+    r = requests.get(BASE + "/")
+    check("API公告上首页", "API发布公告内容" in r.text and "发布机器人" in r.text, r.text[:300])
+    # 未配置密钥时一律 401（热读生效）
+    write_cfg(admin_users=[UNAME])
+    r = requests.post(BASE + "/api/announce", json={"content": "无密钥配置"},
+                      headers={"X-Api-Key": "test-announce-key"}, proxies={"http": None, "https": None})
+    check("API未配置密钥401", r.status_code == 401, r.text[:200])
+    # 清理 API 公告
+    while True:
+        r = s.get(BASE + "/")
+        m3 = re.search(r"/announce/(\d+)/delete", r.text)
+        if not m3:
+            break
+        s.post(BASE + "/announce/%s/delete" % m3.group(1))
+    write_cfg(admin_users=[UNAME])
     # 7c. 用户统计页（仅管理员可见，活跃度已由中间件记录）
     r = s.get(BASE + "/admin/stats")
     check("统计页管理员可访问", "用户统计" in r.text and "总用户数" in r.text, r.text[:300])
