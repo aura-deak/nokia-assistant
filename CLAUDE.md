@@ -29,6 +29,7 @@ game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
 db.py         SQLite
+quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
 templates/    纯 HTML 模板
 tests/        端到端测试与 mock 服务
@@ -53,6 +54,7 @@ tests/        端到端测试与 mock 服务
 - AI 生成走 Pydantic AI（`pydantic-ai-slim[openai]`）：后台线程跑 agent，结束后一次性写库；状态 `pending/done`，出错也落 done 并以「生成失败: 」开头标注（可重试），页面自动刷新。
 - 小说快照：诺基亚浏览器快照格式，内置 `nokia_read_novel` 的逆向成果。
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
+- 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
 
 ## 介绍视频
 
@@ -73,7 +75,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 179 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 185 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。

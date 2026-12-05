@@ -6,9 +6,9 @@
 <p>支持 TXT 文件（UTF-8/GBK/Big5 自动识别）或直接粘贴文本，单次最大 15MB。</p>
 <p>书名与已有书相同时，内容会追加到那本书的末尾（分段上传大书用），总大小上限 50MB。</p>
 {% if privileged %}
-<p>你是特权用户，书库容量无限制（已用 {{ used_kb }}KB）。</p>
+<p>你是特权用户，容量无限制（已用 {{ used_kb }}KB）。</p>
 {% else %}
-<p>书库容量：已用 {{ used_kb }}KB / {{ quota_kb }}KB。超出将无法上传。</p>
+<p>账号容量（书库/AI/RSS 共享）：已用 {{ used_kb }}KB / {{ quota_kb }}KB。超出将无法上传。</p>
 {% endif %}
 <form method="post" action="/novel/upload" enctype="multipart/form-data">
 <p>书名(可选):<br><input type="text" name="title" size="28"></p>

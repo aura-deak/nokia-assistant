@@ -9,9 +9,9 @@
 {% else %}
 <p>[<a href="/novel/upload">上传小说</a>] [<a href="/novel/convert">TXT 转快照</a>]</p>
 {% if privileged %}
-<p>特权账号，书库容量无限制。已用 {{ used_kb }}KB。</p>
+<p>特权账号，容量无限制。已用 {{ used_kb }}KB。</p>
 {% else %}
-<p>书库容量：已用 {{ used_kb }}KB / {{ quota_kb }}KB。</p>
+<p>账号容量（书库/AI/RSS 共享）：已用 {{ used_kb }}KB / {{ quota_kb }}KB。</p>
 {% endif %}
 <hr>
 <p><b>我的书架</b></p>

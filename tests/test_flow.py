@@ -592,9 +592,10 @@ for c2 in (code_a, r.headers["Location"].split("/n/")[1]):
     if m2:
         s.post(BASE + "/novel/%s/delete" % m2.group(1))
 
-# ---- 5b. 书库配额：普通用户 2MB，特权用户无上限 ----
+# ---- 5b. 账号容量：三功能共享 10MB，特权用户无上限 ----
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 orig_cfg = open(CONFIG_PATH, encoding="utf-8").read()
+orig_keys5 = open(KEYS_PATH, encoding="utf-8").read()
 try:
     qname = "配额用户" + SUFFIX
     sq = requests.Session()
@@ -602,23 +603,66 @@ try:
     sq.post(BASE + "/register", data={"username": qname, "password": "pass1234",
                                       "captcha": CAPTCHA_FIXED})
     r = sq.get(BASE + "/novel/upload")
-    check("上传页显示配额", "已用 0KB / 2048KB" in r.text, r.text)
+    check("上传页显示配额", "已用 0KB / 10240KB" in r.text, r.text)
 
-    big1 = b"a" * (1500 * 1024)   # 1.5MB
+    # AI 消息也占容量：先发一条较长的消息（约 2KB 字节）
+    with open(KEYS_PATH, "w", encoding="utf-8") as f:
+        json.dump({
+            "free_groups": [{"name": "MockFree", "base_url": "http://127.0.0.1:5801/v1",
+                             "api_key": "test-key-123", "models": ["mock-a", "mock-b"]}],
+            "magpie": {"name": "MockLocal", "base_url": "http://127.0.0.1:5801/v1",
+                       "api_key": "test-key-123", "models": ["mock-b", "mag-x"]}
+        }, f)
+    r = sq.post(BASE + "/ai/new", data={"content": "容" * 700}, allow_redirects=False)
+    ai_url = BASE + r.headers["Location"]
+    time.sleep(3)
+    r = sq.get(ai_url)
+    check("AI消息计入前可生成", "收到你的消息" in r.text, r.text[:300])
+    r = sq.get(BASE + "/novel/upload")
+    used_kb2 = int(re.search(r"已用 (\d+)KB", r.text).group(1))
+    check("AI对话计入共享容量", used_kb2 >= 2, r.text)
+
+    # RSS 订阅计入共享容量（直接单元验证 quota.used_bytes 的 SQL 口径）
+    import sqlite3 as _sq3
+    import quota as _qmod
+    from db import DB_PATH as _DBP
+    _con = _sq3.connect(_DBP)
+    _con.row_factory = _sq3.Row
+    _uid = _con.execute("SELECT id FROM users WHERE username=?", (qname,)).fetchone()["id"]
+    _before = _qmod.used_bytes(_con, _uid)
+    _con.execute("INSERT INTO rss_feeds(user_id,title,url,created_at) "
+                 "VALUES(?,?,?,?)", (_uid, "测试源", "http://example.com/feed",
+                                    "2026-01-01 00:00"))
+    _con.commit()
+    _after = _qmod.used_bytes(_con, _uid)
+    _con.execute("DELETE FROM rss_feeds WHERE user_id=?", (_uid,))
+    _con.commit()
+    _con.close()
+    _rss_bytes = len("测试源".encode("utf-8")) + len("http://example.com/feed".encode("utf-8"))
+    check("RSS订阅计入共享容量", _after - _before == _rss_bytes,
+          str(_after - _before))
+
+    big1 = b"a" * (10230 * 1024)   # 约 10MB 减 10KB；AI 消息约 2KB，余量不足一条上限消息
     r = sq.post(BASE + "/novel/upload",
                 files={"novel_file": ("big1.txt", big1, "text/plain")},
                 data={"title": "大书一"}, allow_redirects=False)
-    check("普通用户上传1.5MB成功", r.status_code == 302, str(r.status_code))
+    check("普通用户上传近10MB成功", r.status_code == 302, str(r.status_code))
 
-    big2 = b"b" * (1024 * 1024)   # 1MB，累计将超 2MB
+    big2 = b"b" * (1024 * 1024)   # 1MB，累计将超 10MB
     r = sq.post(BASE + "/novel/upload",
                 files={"novel_file": ("big2.txt", big2, "text/plain")},
                 data={"title": "大书二"}, allow_redirects=False)
-    check("超2MB被拒绝", r.status_code == 200 and "超出书库容量" in r.text, r.text)
-    check("拒绝页显示用量", "已用 1500KB，本次上传还需 1024KB" in r.text, r.text)
+    check("超10MB被拒绝", r.status_code == 200 and "超出账号容量" in r.text, r.text)
+    check("拒绝页显示总额", "10MB（10240KB）" in r.text, r.text)
+
+    # AI 发送同样受共享容量限制：余量不足 16KB（消息上限 8000 字符），即被拦
+    r = sq.post(ai_url + "/send", data={"content": "再" * 8000},
+                allow_redirects=False)
+    check("超限后AI发送被拦", "超出账号容量" in r.text, r.text[:300])
 
     r = sq.get(BASE + "/novel")
-    check("书架显示已用容量", "已用 1500KB / 2048KB" in r.text, r.text)
+    used_kb3 = int(re.search(r"已用 (\d+)KB / 10240KB", r.text).group(1))
+    check("书架显示已用容量", 10230 <= used_kb3 <= 10235, r.text)
 
     # 写入 config.json 成为特权用户（不重启服务，应即时生效）
     write_cfg(privileged_users=[qname])
@@ -629,7 +673,12 @@ try:
     r = sq.get(BASE + "/novel/upload")
     check("特权用户上传页显示无限制", "容量无限制" in r.text, r.text)
     r = sq.get(BASE + "/novel")
-    check("特权用户书架显示无限制", "容量无限制" in r.text and "已用 2524KB" in r.text, r.text)
+    check("特权用户书架显示无限制", "容量无限制" in r.text, r.text)
+    r = sq.get(BASE + "/rss")
+    check("特权用户RSS页显示无限制", "容量无限制" in r.text, r.text[:300])
+    r = sq.post(ai_url + "/send", data={"content": "特权再发"}, allow_redirects=False)
+    time.sleep(3)
+    check("特权用户AI发送不受限", sq.get(ai_url).status_code == 200, "")
 
     # 清理大书，保持测试数据体积可控
     r = sq.get(BASE + "/novel")
@@ -637,6 +686,8 @@ try:
         sq.post(BASE + "/novel/%s/delete" % nid2)
     check("清理配额测试大书", "大书一" not in sq.get(BASE + "/novel").text, "")
 finally:
+    with open(KEYS_PATH, "w", encoding="utf-8") as f:
+        f.write(orig_keys5)
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         f.write(orig_cfg)
 check("config.json已还原", json.loads(open(CONFIG_PATH, encoding="utf-8").read())

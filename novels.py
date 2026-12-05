@@ -12,6 +12,7 @@ from flask import (Blueprint, abort, redirect, render_template, request, session
 
 from db import get_db, NOVEL_DIR
 from helpers import current_user, is_privileged, login_required, msg_page, now_str
+from quota import quota_view
 from snapshot import create_snapshot
 
 bp = Blueprint("novel", __name__)
@@ -20,7 +21,6 @@ MAX_NOVEL_BYTES = 15 * 1024 * 1024
 MAX_TOTAL_BYTES = 50 * 1024 * 1024   # 同名单本分段上传累计上限
 PAGE_CHARS = 500           # 阅读页每页字符数（硬切）
 CHAPTERS_PER_PAGE = 40     # 目录每页章节数
-QUOTA_BYTES = 2 * 1024 * 1024   # 普通用户书库总容量；特权用户无上限
 SNAPSHOT_URL = "http://nokia.assistant/novel"   # 快照内伪装的来源地址
 
 # 文本内存缓存：novel_id -> 全文（限制数量防止占满内存）
@@ -36,12 +36,6 @@ _CH_RE = re.compile(
 # 章节分隔符：一行以 #==# 开头，其后为章节标题
 _CH_SEP_RE = re.compile(r"^#==#(.*)$")
 PROGRESS_SESSION_KEY = "prog"
-
-
-def _used_bytes(db, uid):
-    row = db.execute("SELECT COALESCE(SUM(size),0) AS s FROM novels WHERE owner_id=?",
-                     (uid,)).fetchone()
-    return row["s"]
 
 
 def _decode_text(data):
@@ -109,11 +103,8 @@ def _get_text(novel_id):
 
 
 def _quota_view(user):
-    """返回 (是否特权, 已用字节, 上限字节或None)，供页面展示与上传校验。"""
-    db = get_db()
-    privileged = is_privileged(user["username"])
-    used = _used_bytes(db, user["id"])
-    return privileged, used, (None if privileged else QUOTA_BYTES)
+    """容量口径已全站统一（RSS/AI/书库共享），见 quota.py。"""
+    return quota_view(user, get_db())
 
 
 def _save_progress(user, novel, ci, pi):
@@ -241,10 +232,10 @@ def upload():
     if not title:
         title = "未命名小说"
     if not privileged and used + len(data) > quota:
-        return msg_page("超出书库容量",
-                        ["普通用户书库总容量为 2MB（2048KB）。",
+        return msg_page("超出账号容量",
+                        ["普通账号总容量为 10MB（10240KB），云小说、AI 对话、RSS 订阅共享。",
                          "当前已用 %dKB，本次上传还需 %dKB。" % (used // 1024, len(data) // 1024),
-                         "请先在书架删除部分小说，或联系管理员把你加入特权用户。"],
+                         "请先删掉部分小说或 AI 会话，或联系管理员把你加入特权用户。"],
                         back="/novel")
     text = _decode_text(data).replace("\r\n", "\n").replace("\r", "\n").strip("\ufeff")
     db = get_db()

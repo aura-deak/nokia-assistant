@@ -3,6 +3,11 @@
 {% block body %}
 <h2>RSS阅读</h2>
 <p>订阅资讯源的更新，条目正文去掉全部格式，适合小屏阅读。</p>
+{% if quota_kb %}
+<p>账号容量（书库/AI/RSS 共享）：已用 {{ used_kb }}KB / {{ quota_kb }}KB。</p>
+{% else %}
+<p>特权账号，容量无限制。已用 {{ used_kb }}KB。</p>
+{% endif %}
 {% if feeds %}
 <p>我的订阅（{{ total }}/{{ limit }}）:</p>
 {% for f in feeds %}

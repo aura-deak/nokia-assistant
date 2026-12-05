@@ -8,6 +8,11 @@
 {% else %}
 <p>[<a href="/ai/settings">AI 设置（个人接口）</a>] 免费模型无需配置可直接用。</p>
 {% endif %}
+{% if quota_kb %}
+<p>账号容量（书库/AI/RSS 共享）：已用 {{ used_kb }}KB / {{ quota_kb }}KB。</p>
+{% elif user %}
+<p>特权账号，容量无限制。已用 {{ used_kb }}KB。</p>
+{% endif %}
 <hr>
 {% if opts %}
 <p><b>开始新会话</b></p>

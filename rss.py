@@ -14,6 +14,7 @@ from flask import Blueprint, redirect, render_template, request
 from browse import FETCH_CAP, _check_host, _allowed_by_robots, _http_get
 from db import get_db
 from helpers import current_user, login_required, msg_page, now_str
+from quota import quota_view
 
 bp = Blueprint("rss", __name__, url_prefix="/rss")
 
@@ -150,8 +151,11 @@ def index():
     rows = get_db().execute(
         "SELECT id, title, url FROM rss_feeds WHERE user_id = ? ORDER BY id",
         (uid,)).fetchall()
+    privileged, used, quota = quota_view(current_user(), get_db())
     return render_template("rss/index.html", feeds=rows,
-                           total=len(rows), limit=FEED_LIMIT)
+                           total=len(rows), limit=FEED_LIMIT,
+                           used_kb=used // 1024,
+                           quota_kb=quota // 1024 if quota else 0)
 
 
 @bp.route("/add", methods=["POST"])
@@ -186,6 +190,15 @@ def add():
     if not ok:
         return msg_page("被 robots.txt 拒绝",
                         [why or "", "出于对网站规则的尊重，不抓取该内容。"], back="/rss")
+    # 订阅只计用户主动保存的内容（标题 + 网址文本字节）
+    extra = len(name.encode("utf-8")) + len(url.encode("utf-8"))
+    privileged, used, quota = quota_view(current_user(), get_db())
+    if not privileged and used + extra > quota:
+        return msg_page("超出账号容量",
+                        ["普通账号总容量为 10MB（10240KB），云小说、AI 对话、RSS 订阅共享。",
+                         "当前已用 %dKB，本次订阅还需 %dKB。" % (used // 1024, extra // 1024),
+                         "请退订部分源或删除部分旧内容释放空间。"],
+                        back="/rss")
     get_db().execute(
         "INSERT INTO rss_feeds (user_id, title, url, created_at) VALUES (?,?,?,?)",
         (uid, name, url, now_str()))

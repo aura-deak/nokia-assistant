@@ -28,6 +28,7 @@ from pydantic_ai.settings import ModelSettings
 from aikeys import model_display, model_options, resolve_model, valid_label
 from db import DB_PATH, get_db
 from helpers import current_user, guest_key, is_privileged, login_required, msg_page, now_str
+from quota import quota_view
 
 bp = Blueprint("ai", __name__, url_prefix="/ai")
 
@@ -230,8 +231,14 @@ def index():
     db = get_db()
     convs = _list_convs(db, user)
     opts, default_model = model_options(user, _personal_model(user))
+    used_kb = quota_kb = 0
+    if user:
+        privileged, used, quota = quota_view(user, db)
+        used_kb = used // 1024
+        quota_kb = quota // 1024 if quota else 0
     return render_template("ai/index.html", convs=convs, user=user,
-                           opts=opts, default_model=default_model)
+                           opts=opts, default_model=default_model,
+                           used_kb=used_kb, quota_kb=quota_kb)
 
 
 @bp.route("/settings", methods=["GET", "POST"])
@@ -296,6 +303,20 @@ def _pick_model(user):
     return label
 
 
+def _quota_block(user, extra_bytes):
+    """登录用户超容量时返回提示页；游客与特权用户返回 None。"""
+    if not user or is_privileged(user["username"]):
+        return None
+    privileged, used, quota = quota_view(user, get_db())
+    if used + extra_bytes > quota:
+        return msg_page("超出账号容量",
+                        ["普通账号总容量为 10MB（10240KB），云小说、AI 对话、RSS 订阅共享。",
+                         "当前已用 %dKB，本次发送还需 %dKB。" % (used // 1024, extra_bytes // 1024),
+                         "请删除部分旧会话或小说释放空间。"],
+                        back="/ai/")
+    return None
+
+
 @bp.route("/new", methods=["POST"])
 def new_conv():
     user = current_user()
@@ -304,6 +325,9 @@ def new_conv():
         return msg_page("提示", ["请先输入要发送的内容"], back="/ai/")
     if len(content) > 8000:
         content = content[:8000]
+    blocked = _quota_block(user, len(content.encode("utf-8")))
+    if blocked is not None:
+        return blocked
     model = _pick_model(user)
     db = get_db()
     title = content[:20].replace("\n", " ")
@@ -368,6 +392,9 @@ def send(cid):
         return redirect("/ai/c/%d" % cid)
     if len(content) > 8000:
         content = content[:8000]
+    blocked = _quota_block(user, len(content.encode("utf-8")))
+    if blocked is not None:
+        return blocked
     model = _pick_model(user)
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at) VALUES(?,?,?,?,?,?)",
                (cid, "user", content, model, "", now_str()))
