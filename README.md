@@ -67,6 +67,13 @@
 </details>
 
 <details>
+<summary><b>RSS 阅读</b>（<code>/rss</code>）</summary>
+
+用 [feedparser](https://github.com/kurtmckee/feedparser) 解析订阅源，服务器抓取复用网页浏览同款防护（ssrfguard 地址校验 + robots.txt 尊重），条目正文剥离全部 HTML 标签只留纯文字，按 8 条一页分页。抓取结果缓存 10 分钟，减轻对目标站的压力；每个账号最多 20 个订阅，名称留空时自动取源标题。需要登录。
+
+</details>
+
+<details>
 <summary><b>52 周奋斗</b>（<code>/game</code>）</summary>
 
 重实现自 [FightOrRest](https://github.com/aura-deak/FightOrRest)。52 周，每周选择休息（精力 +5、灵感 +3）或奋斗（精力 -5、灵感 -3，成就 +7 加随机数，上限为当前灵感），精力或灵感归零提前结束，最后看总成就。状态存在会话里，纯表单操作。
@@ -117,7 +124,7 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tests/test_flow.py       # 端到端测试
 ```
 
-测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 163 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、配额限制、SearXNG 搜索、天气，以及每个页面无 CSS/JS 且小于 8KB。
+测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。当前 179 项断言，覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、配额限制、SearXNG 搜索、天气、RSS 订阅与分页，以及每个页面无 CSS/JS 且小于 8KB。
 
 ## 已知限制
 
@@ -137,6 +144,7 @@ novels.py     云小说（含快照下载与 TXT 转换）
 snapshot.py   诺基亚浏览器快照格式
 tools.py      词典（中英）+ 翻译 + 搜索（SearXNG JSON API）
 weather.py    天气（Open-Meteo，wttr.in 降级）
+rss.py        RSS 阅读器（feedparser）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流

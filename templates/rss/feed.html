@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ feed.title }} - RSS - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>{{ feed.title }}</h2>
+<p>第{{ page }}/{{ total_pages }}页 · <a href="/rss">返回订阅列表</a></p>
+{% for it in items %}
+<p><b>{{ it.title }}</b>{% if it.published %}（{{ it.published }}）{% endif %}<br>
+{% if it.link %}<a href="/browse?url={{ it.link|urlencode }}">原文</a> {% endif %}{{ it.summary }}</p>
+{% endfor %}
+{% if total_pages > 1 %}
+<hr>
+<p>
+{% if page > 1 %}<a href="/rss/feed/{{ feed.id }}?page={{ page - 1 }}">上一页</a> {% endif %}
+{% if page < total_pages %}<a href="/rss/feed/{{ feed.id }}?page={{ page + 1 }}">下一页</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}

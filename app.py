@@ -14,6 +14,7 @@ import aichat
 import novels
 import tools
 import weather
+import rss
 import game
 import ratelimit
 
@@ -53,6 +54,7 @@ def create_app():
     app.register_blueprint(novels.bp)
     app.register_blueprint(tools.bp)
     app.register_blueprint(weather.bp)
+    app.register_blueprint(rss.bp)
     app.register_blueprint(game.bp)
 
     @app.route("/")

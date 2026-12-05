@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS quick_links (
     url TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rss_feeds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -109,6 +116,13 @@ def _migrate(con):
     cols = [r[1] for r in con.execute("PRAGMA table_info(conversations)")]
     if "guest_key" not in cols:
         con.execute("ALTER TABLE conversations ADD COLUMN guest_key TEXT DEFAULT ''")
+    con.execute("""CREATE TABLE IF NOT EXISTS rss_feeds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        url TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
     cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]
     if "model" not in cols:
         con.execute("ALTER TABLE messages ADD COLUMN model TEXT DEFAULT ''")

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}RSS阅读 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>RSS阅读</h2>
+<p>订阅资讯源的更新，条目正文去掉全部格式，适合小屏阅读。</p>
+{% if feeds %}
+<p>我的订阅（{{ total }}/{{ limit }}）:</p>
+{% for f in feeds %}
+<p><a href="/rss/feed/{{ f.id }}">{{ f.title }}</a><br>{{ f.url[:60] }}
+<form method="post" action="/rss/feed/{{ f.id }}/delete"><input type="submit" value="退订"></form></p>
+{% endfor %}
+{% else %}
+<p>还没有订阅。在下面填入 RSS/Atom 网址即可订阅。</p>
+{% endif %}
+<hr>
+<p>添加订阅:</p>
+<form method="post" action="/rss/add">
+<p>名称(留空自动取):<br><input type="text" name="name" size="14"></p>
+<p>网址:<br><input type="text" name="url" size="28"></p>
+<p><input type="submit" value="订阅"></p>
+</form>
+{% endblock %}

@@ -4,3 +4,4 @@ beautifulsoup4
 easy-captcha-python
 ssrfguard
 pydantic-ai-slim[openai]
+feedparser

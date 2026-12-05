@@ -667,8 +667,105 @@ check("天气页无CSS/JS", "<script" not in r.text and "<style" not in r.text, 
 r = requests.get(BASE + "/weather", allow_redirects=False)
 check("未登录进不了天气页", r.status_code in (302, 308), str(r.status_code))
 
+# ---- 6c. RSS 阅读器（本地 mock 源 + 进程内 test_client）----
+import threading as _th2
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+_RSS_ITEMS = "".join(
+    "<item><title>第%d条<b>加粗</b>新闻</title><link>http://example.com/n%d</link>"
+    "<description><![CDATA[<p>第%d条<i>内容</i>，含HTML标签。</p>]]></description>"
+    "<pubDate>%s</pubDate></item>"
+    % (i, i, i, "Fri, 05 Dec 2026 10:%02d:00 +0800" % (i % 60))
+    for i in range(1, 21))  # 20 条 → 8/页 → 3 页
+_RSS_BODY = ('<?xml version="1.0" encoding="utf-8"?>'
+             '<rss version="2.0"><channel><title>Mock资讯</title></channel>'
+             + _RSS_ITEMS + "</rss>").encode()
+
+class _Feed(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def do_GET(self):
+        if self.path == "/robots.txt":  # 全允许，通过 robots 检查
+            body = b"User-agent: *\nAllow: /\n"
+            ctype = "text/plain"
+        else:
+            body = _RSS_BODY
+            ctype = "application/rss+xml"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+_feed_srv = HTTPServer(("127.0.0.1", 5803), _Feed)
+_th2.Thread(target=_feed_srv.serve_forever, daemon=True).start()
+time.sleep(0.3)
+
+import rss as _rssmod
+_rss0 = dict(_rssmod._CACHE)
+try:
+    _rssmod._CACHE.clear()
+    # 未登录被拦
+    r = requests.get(BASE + "/rss", allow_redirects=False)
+    check("未登录进不了RSS页", r.status_code in (302, 308), str(r.status_code))
+    # 列表页可访问
+    r = s.get(BASE + "/rss")
+    check("RSS列表页可访问", "RSS阅读" in r.text and "添加订阅" in r.text, r.text[:300])
+    # 单元：HTML 剥离（标签去掉、实体反转义、空白压缩、汉字间空格合并）
+    _st = _rssmod._strip_html("<p>你好<b>世界</b>&amp;&nbsp;朋友</p>")
+    check("RSS单元:剥离HTML标签", _st == "你好世界 & 朋友", _st)
+    # 进程内 test_client + 放行本地 mock 源
+    _tc3 = _appmod.app.test_client()
+    _tc3.get("/captcha.png")
+    _tc3.post("/login", data={"username": UNAME, "password": "pass1234",
+                              "captcha": CAPTCHA_FIXED})
+    _oc3 = _browse._check_host
+    _og3 = _browse._http_get
+    _rssmod._check_host = lambda u: True
+    _rssmod._http_get = requests.get
+    _browse._check_host = lambda u: True   # robots 拉取也走 _http_get
+    _browse._http_get = requests.get
+    _browse._ROBOTS_CACHE.clear()
+    try:
+        # 添加订阅（名称留空 → 自动取源标题）
+        r = _tc3.post("/rss/add", data={"url": "http://127.0.0.1:5803/"},
+                      follow_redirects=True)
+        check("RSS添加订阅成功", "Mock资讯" in r.text and "退订" in r.text, r.text[:300])
+        fidm = re.search(r"/rss/feed/(\d+)", r.text).group(1)
+        # 条目页：标题、剥离后的正文、分页
+        r = _tc3.get("/rss/feed/" + fidm)
+        check("RSS条目页显示标题", "第1条加粗新闻" in r.text, r.text[:300])
+        check("RSS正文剥离HTML", "<i>内容</i>" not in r.text and "含HTML标签" in r.text,
+              r.text[:300])
+        check("RSS分页共3页", "第1/3页" in r.text and "下一页" in r.text, r.text[:300])
+        r = _tc3.get("/rss/feed/%s?page=3" % fidm)
+        check("RSS末页无下一页", "第3/3页" in r.text and "下一页" not in r.text, r.text[:300])
+        r = _tc3.get("/rss/feed/%s?page=99" % fidm)
+        check("RSS越界页回末页", "第3/3页" in r.text, r.text[:200])
+        check("RSS条目页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+        check("RSS条目页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
+        # 抓取失败路径：端口不通
+        r = _tc3.post("/rss/add", data={"url": "http://127.0.0.1:59999/"},
+                      follow_redirects=True)
+        check("RSS添加死源有提示", "添加失败" in r.text, r.text[:200])
+        # 删除订阅
+        r = _tc3.post("/rss/feed/%s/delete" % fidm, follow_redirects=True)
+        check("RSS退订成功", "退订" not in r.text or "Mock资讯" not in r.text, r.text[:200])
+        # dev 服务进程上的列表页也不报错
+        check("RSS列表页小(<8KB)", size_kb(s.get(BASE + "/rss").text) < 8, "")
+    finally:
+        _rssmod._check_host = _oc3
+        _rssmod._http_get = _og3
+        _browse._check_host = _oc3
+        _browse._http_get = _og3
+        _browse._ROBOTS_CACHE.clear()
+        _feed_srv.shutdown()
+finally:
+    _rssmod._CACHE.clear()
+    _rssmod._CACHE.update(_rss0)
+
 # ---- 7. 页面全局检查 ----
-for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel"]:
+for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss"]:
     r = s.get(BASE + path)
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
