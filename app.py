@@ -1,6 +1,7 @@
 """诺基亚助手 · 功能机浏览器友好的动态网站（Flask）。
 所有动态内容由服务端渲染，页面输出为最简 HTML（无 CSS/JS）。"""
 
+import datetime
 import os
 import secrets
 
@@ -18,6 +19,33 @@ import rss
 import announce
 import game
 import ratelimit
+
+# 活跃度记录：每个用户最多 5 分钟落一次库，避免高频写
+_SEEN_TTL = 300
+_SEEN_MEMO = {}
+
+
+def _touch_last_seen(uid):
+    """节流更新 users.last_seen_at（约 5 分钟一次），供 /admin/stats 展示。"""
+    import time as _t
+    now = _t.time()
+    ts = _SEEN_MEMO.get(uid)
+    if ts is not None and now - ts < _SEEN_TTL:
+        return
+    _SEEN_MEMO[uid] = now
+    try:
+        db = get_db()
+        db.execute("UPDATE users SET last_seen_at=? WHERE id=?",
+                   (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), uid))
+        db.commit()
+    except Exception:
+        pass
+
+
+def _day(days_ago):
+    """N 天前那天的 0 点，格式与 last_seen_at/created_at 一致（分钟精度字符串比较）。"""
+    d = datetime.date.today() - datetime.timedelta(days=days_ago)
+    return d.strftime("%Y-%m-%d") + " 00:00"
 
 
 def create_app():
@@ -71,13 +99,44 @@ def create_app():
         return render_template("index.html", user=user, anns=rows, page=page,
                                total_pages=total_pages, admin=admin)
 
+    @app.route("/admin/stats")
+    def admin_stats():
+        """管理员统计页：用户数、近 1/7/30 天活跃、注册时间与最近活跃列表。"""
+        user = current_user()
+        if not user:
+            return redirect("/login?next=/admin/stats")
+        if not is_admin(user["username"]):
+            return msg_page("无权限", ["统计页仅管理员可见。"], back="/")
+        db = get_db()
+        try:
+            page = max(1, int(request.args.get("page", 1) or 1))
+        except ValueError:
+            page = 1
+        stats = db.execute(
+            "SELECT COUNT(*) AS total,"
+            " SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END) AS d1,"
+            " SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END) AS d7,"
+            " SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END) AS d30"
+            " FROM users",
+            (_day(0), _day(7), _day(30))).fetchone()
+        PAGE = 12
+        total = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        total_pages = max(1, -(-total // PAGE))
+        page = min(page, total_pages)
+        users = db.execute(
+            "SELECT username, created_at, last_seen_at FROM users "
+            "ORDER BY last_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+            (PAGE, (page - 1) * PAGE)).fetchall()
+        return render_template("admin/stats.html", stats=stats, users=users,
+                               page=page, total_pages=total_pages)
+
     @app.context_processor
     def inject_user():
         return {"g_user": current_user()}
 
     @app.before_request
     def rate_limit_guard():
-        """IP + 用户名双维度限流（60 秒滑动窗口）。"""
+        """IP + 用户名双维度限流（60 秒滑动窗口）+ 用户活跃度记录。"""
         if request.endpoint in (None, "static"):
             return None
         ip = request.remote_addr or "?"
@@ -92,6 +151,7 @@ def create_app():
         user = current_user()
         if user:
             uname = user["username"]
+            _touch_last_seen(user["id"])
         elif request.method == "POST" and request.endpoint in ("auth.login_page",
                                                                "auth.register"):
             uname = (request.form.get("username") or "").strip()[:32]

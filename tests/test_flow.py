@@ -868,6 +868,17 @@ try:
             break
         s.post(BASE + "/announce/%s/delete" % m3.group(1))
     check("公告清理完毕", "批量公告" not in s.get(BASE + "/").text, "")
+    # 7c. 用户统计页（仅管理员可见，活跃度已由中间件记录）
+    r = s.get(BASE + "/admin/stats")
+    check("统计页管理员可访问", "用户统计" in r.text and "总用户数" in r.text, r.text[:300])
+    check("统计页显示用户名", UNAME in r.text, r.text[:300])
+    check("统计页有活跃度", "今日活跃" in r.text and UNAME in r.text, r.text[:300])
+    check("统计页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
+    check("统计页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    r = s2.get(BASE + "/admin/stats")
+    check("统计页非管理员被拦", "无权限" in r.text, r.text[:300])
+    r = requests.get(BASE + "/admin/stats", allow_redirects=False)
+    check("统计页游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
 finally:
     write_cfg()
 check("管理员配置已还原", "admin_users" not in open(CFG_PATH, encoding="utf-8").read(), "")

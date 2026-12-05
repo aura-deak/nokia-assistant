@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS ai_settings (
     user_id INTEGER PRIMARY KEY,
@@ -111,7 +112,7 @@ def init_db():
 
 
 def _migrate(con):
-    """为旧库补充新增列（游客会话、按消息记录模型）。"""
+    """为旧库补充新增列（游客会话、按消息记录模型、用户活跃时间）。"""
     con.execute("""CREATE TABLE IF NOT EXISTS quick_links (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
@@ -140,3 +141,6 @@ def _migrate(con):
         con.execute("ALTER TABLE messages ADD COLUMN model TEXT DEFAULT ''")
     if "started_at" not in cols:
         con.execute("ALTER TABLE messages ADD COLUMN started_at REAL DEFAULT 0")
+    ucols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
+    if "last_seen_at" not in ucols:
+        con.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT ''")

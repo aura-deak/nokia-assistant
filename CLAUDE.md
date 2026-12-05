@@ -36,6 +36,8 @@ templates/    纯 HTML 模板
 tests/        端到端测试与 mock 服务
 ```
 
+app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户节流更新 `users.last_seen_at`（约 5 分钟一次），管理员可看总用户数、今日/近7天/近30天活跃与用户列表。
+
 ## 数据
 
 - SQLite：`data/nokia.db`；小说正文：`data/novels/`。
@@ -57,6 +59,7 @@ tests/        端到端测试与 mock 服务
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
 - 主页是公告板：未登录可只读看公告再引导登录；管理员为 `config.json` 的 `admin_users` 节（与 `privileged_users` 独立，每次请求重读），经 `/announce/post`、`/announce/<id>/delete` 管理，6 条/页、单条 300 字。
+- 用户活跃度：登录用户每次请求经限流中间件节流更新 `users.last_seen_at`（内存记号约 5 分钟一次，避免高频写库）；`/admin/stats` 为管理员统计页（总用户数、今日/近 7/近 30 天活跃、用户列表 12 条/页）。
 
 ## 介绍视频
 
@@ -77,7 +80,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 200 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 207 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。
