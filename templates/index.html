@@ -23,7 +23,7 @@
 {% endif %}
 {% if admin %}
 <hr>
-<p><b>发布公告</b>（管理员）[<a href="/admin/stats">用户统计</a>]</p>
+<p><b>发布公告</b>（管理员）[<a href="/admin/stats">用户统计</a>] [<a href="/admin/feedback">反馈管理</a>]</p>
 <form method="post" action="/announce/post">
 <p><textarea name="content" rows="3" cols="28"></textarea></p>
 <p><input type="submit" value="发布"></p>
@@ -48,5 +48,6 @@ Open-Meteo 免费接口，中英文地名查询，当前天气加三天预报。
 订阅资讯源的更新，正文去掉格式纯文字阅读，自动分页。</p>
 <p><b>[8] <a href="/game" accesskey="8">52周奋斗</a></b><br>
 一周一次选择，休息还是奋斗，52 周攒成就的小游戏。</p>
+<p>[<a href="/feedback">意见反馈</a>]</p>
 {% endif %}
 {% endblock %}

@@ -904,6 +904,48 @@ try:
     check("统计页非管理员被拦", "无权限" in r.text, r.text[:300])
     r = requests.get(BASE + "/admin/stats", allow_redirects=False)
     check("统计页游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
+
+    # 7d. 意见反馈：用户发、管理员收
+    r = s2.get(BASE + "/feedback")
+    check("反馈页登录可用", "意见反馈" in r.text and "提交反馈" in r.text, r.text[:300])
+    r = requests.get(BASE + "/feedback", allow_redirects=False)
+    check("反馈页游客被拦", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
+    # 提交（含换行）+ 空内容 + 超长
+    r = s2.post(BASE + "/feedback/submit", data={"content": "词典接口偶尔超时。\n希望能加夜间模式。"},
+                allow_redirects=True)
+    check("反馈提交成功", "反馈已提交" in r.text, r.text[:300])
+    r = s2.post(BASE + "/feedback/submit", data={"content": "  "}, allow_redirects=True)
+    check("空反馈被拦", "不能为空" in r.text, r.text[:200])
+    r = s2.post(BASE + "/feedback/submit", data={"content": "长" * 501}, allow_redirects=True)
+    check("超长反馈被拦", "不能超过" in r.text, r.text[:200])
+    # 管理员查看：能看到内容和提交者
+    r = s.get(BASE + "/admin/feedback")
+    check("反馈管理管理员可见", "词典接口偶尔超时" in r.text and ("用户二" + SUFFIX) in r.text, r.text[:300])
+    check("反馈换行渲染", "超时。<br>希望" in r.text, r.text[:300])
+    check("反馈管理页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
+    check("反馈管理页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    # 非管理员与游客被拦
+    r = s2.get(BASE + "/admin/feedback")
+    check("反馈管理非管理员被拦", "无权限" in r.text, r.text[:300])
+    r = requests.get(BASE + "/admin/feedback", allow_redirects=False)
+    check("反馈管理游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
+    # 管理员删除
+    fidm = re.search(r"/admin/feedback/(\d+)/delete", s.get(BASE + "/admin/feedback").text).group(1)
+    r = s.post(BASE + "/admin/feedback/%s/delete" % fidm, allow_redirects=True)
+    check("管理员删除反馈", "词典接口偶尔超时" not in r.text, r.text[:300])
+    # 分页：批量提交 25 条 → 26 条 → 12/页 → 3 页
+    for _i in range(25):
+        s2.post(BASE + "/feedback/submit", data={"content": "批量反馈%d" % _i})
+    r = s.get(BASE + "/admin/feedback?page=3")
+    check("反馈分页第3页", "第3/3页" in r.text, r.text[:300])
+    check("反馈分页页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    # 清理
+    while True:
+        m4 = re.search(r"/admin/feedback/(\d+)/delete", s.get(BASE + "/admin/feedback").text)
+        if not m4:
+            break
+        s.post(BASE + "/admin/feedback/%s/delete" % m4.group(1))
+    check("反馈清理完毕", "批量反馈" not in s.get(BASE + "/admin/feedback").text, "")
 finally:
     write_cfg()
 check("管理员配置已还原", "admin_users" not in open(CFG_PATH, encoding="utf-8").read(), "")

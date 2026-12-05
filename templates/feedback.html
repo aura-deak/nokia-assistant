@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}意见反馈{% endblock %}
+{% block body %}
+<h1>意见反馈</h1>
+<p>遇到问题或有建议，写在这里发给管理员。每条最多 {{ cap }} 个字，纯文本，换行保留。</p>
+<form method="post" action="/feedback/submit">
+<p><textarea name="content" rows="4" cols="28"></textarea></p>
+<p><input type="submit" value="提交反馈"></p>
+</form>
+{% endblock %}

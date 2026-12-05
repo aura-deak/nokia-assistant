@@ -2,7 +2,7 @@
 {% block title %}用户统计{% endblock %}
 {% block body %}
 <h1>用户统计</h1>
-<p><b>总用户数</b>：{{ stats.total }}</p>
+<p><b>总用户数</b>：{{ stats.total }} · [<a href="/admin/feedback">反馈管理</a>]</p>
 <p><b>今日活跃</b>：{{ stats.d1 }}<br>
 <b>近7天活跃</b>：{{ stats.d7 }}<br>
 <b>近30天活跃</b>：{{ stats.d30 }}</p>

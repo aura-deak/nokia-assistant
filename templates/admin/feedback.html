@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}反馈管理{% endblock %}
+{% block body %}
+<h1>反馈管理</h1>
+<p><b>反馈列表</b>{% if total_pages > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %} · [<a href="/admin/stats">用户统计</a>]</p>
+{% for f in rows %}
+<p><b>#{{ f.id }} {{ f.created_at }}</b> {{ f.username }}:<br>{{ f.content|nl2br }}</p>
+<form method="post" action="/admin/feedback/{{ f.id }}/delete"><input type="submit" value="删除"></form>
+{% else %}
+<p>暂无反馈。</p>
+{% endfor %}
+{% if page > 1 %}[<a href="/admin/feedback?page={{ page - 1 }}">上一页</a>]{% endif %}
+{% if page < total_pages %}[<a href="/admin/feedback?page={{ page + 1 }}">下一页</a>]{% endif %}
+{% endblock %}

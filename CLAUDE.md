@@ -29,6 +29,7 @@ game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
 announce.py   主页公告板（管理员发布/删除）
+feedback.py   意见反馈（用户提交、管理员查看/删除）
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
@@ -60,6 +61,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。
 - 主页是公告板：未登录可只读看公告再引导登录；管理员为 `config.json` 的 `admin_users` 节（与 `privileged_users` 独立，每次请求重读），经 `/announce/post`、`/announce/<id>/delete` 管理，6 条/页、单条 300 字。
 - 用户活跃度：登录用户每次请求经限流中间件节流更新 `users.last_seen_at`（内存记号约 5 分钟一次，避免高频写库）；`/admin/stats` 为管理员统计页（总用户数、今日/近 7/近 30 天活跃、用户列表 12 条/页）。
+- 意见反馈：登录用户经 `/feedback` 提交（纯文本、单条 500 字内、换行保留），管理员经 `/admin/feedback` 查看（12 条/页）与删除，表 `feedback`。
 
 ## 介绍视频
 
