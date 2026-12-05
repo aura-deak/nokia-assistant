@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}天气 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>天气</h2>
+<p>Open-Meteo 免费接口（无密钥），输入中英文地名查询。</p>
+<form method="get" action="/weather">
+<p>地名:<br><input type="text" name="q" size="28" value="{{ q }}"></p>
+<p><input type="submit" value="查询"></p>
+</form>
+{% if candidates %}
+<hr>
+<p>找到 {{ candidates|length }} 个候选，请选择:</p>
+{% for c in candidates %}
+<p><a href="/weather?p={{ c.name|urlencode }}|{{ c.lat }}|{{ c.lon }}">{{ c.name }}</a>{% if c.region %}（{{ c.region }}）{% endif %}</p>
+{% endfor %}
+{% endif %}
+{% if view and view.data %}
+<hr>
+<p><b>{{ view.name }}</b> · 来源: {{ view.source }}</p>
+<p>现在: {{ view.data.desc }}，{{ view.data.temp }}°C
+{% if view.data.humidity is not none %}，湿度 {{ view.data.humidity }}%{% endif %}
+{% if view.data.wind is not none %}，风 {{ view.data.wind }}km/h{% endif %}</p>
+{% if view.data.days %}
+{% for d in view.data.days %}
+<p>{{ d.date }}: {{ d.desc }}，{{ d.min }} ~ {{ d.max }}°C</p>
+{% endfor %}
+{% endif %}
+{% endif %}
+{% endblock %}

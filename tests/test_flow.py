@@ -653,6 +653,20 @@ r = s.get(BASE + "/browse/search", params={"q": "诺基亚"}, allow_redirects=Fa
 check("浏览页搜索跳转到/search", r.status_code == 302
       and "/search?q=" in r.headers.get("Location", ""), str(r.status_code))
 
+# ---- 6b. 天气（Open-Meteo，外部免费接口）----
+r = s.get(BASE + "/weather")
+check("天气页可访问", "Open-Meteo" in r.text, r.text[:300])
+r = s.get(BASE + "/weather", params={"q": "北京"})
+check("天气地名搜索有结果", ("候选" in r.text and "href=\"/weather?p=" in r.text)
+      or "现在:" in r.text, r.text[:300])
+r = s.get(BASE + "/weather", params={"p": "北京|39.9075|116.39723"})
+check("天气展示当前天气", "现在:" in r.text and "°C" in r.text, r.text[:300])
+check("天气展示三天预报", "2026-" in r.text and " ~ " in r.text, r.text[:300])
+check("天气页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+check("天气页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
+r = requests.get(BASE + "/weather", allow_redirects=False)
+check("未登录进不了天气页", r.status_code in (302, 308), str(r.status_code))
+
 # ---- 7. 页面全局检查 ----
 for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel"]:
     r = s.get(BASE + path)

@@ -23,6 +23,7 @@ aichat.py     AI 对话（Pydantic AI）
 novels.py     云小说（含快照下载与 TXT 转换）
 snapshot.py   诺基亚浏览器快照格式
 tools.py      词典（中英）+ 翻译 + 搜索（SearXNG JSON API）
+weather.py    天气（Open-Meteo，wttr.in 降级）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
 ratelimit.py  IP 与用户名限流
@@ -70,7 +71,7 @@ python3 -m venv .venv
 ./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
-.venv/bin/python tests/test_flow.py       # 端到端，当前 152 项断言
+.venv/bin/python tests/test_flow.py       # 端到端，当前 163 项断言
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。
