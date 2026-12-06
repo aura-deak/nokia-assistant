@@ -33,7 +33,9 @@ feedback.py   意见反馈（用户提交、管理员查看/删除 + 鉴权 API�
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
+about.py      关于页（版本号 + GPLv3 链接 + LICENSES 列表）
 templates/    纯 HTML 模板
+tools/        gen_licenses.py 生成依赖许可证清单
 tests/        端到端测试与 mock 服务
 ```
 
@@ -64,6 +66,9 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 用户活跃度：登录用户每次请求经限流中间件节流更新 `users.last_seen_at`（内存记号约 5 分钟一次，避免高频写库）；`/admin/stats` 为管理员统计页（总用户数、今日/近 7/近 30 天活跃、用户列表 12 条/页）。
 - 意见反馈：登录用户经 `/feedback` 提交（纯文本、单条 500 字内、换行保留），管理员经 `/admin/feedback` 查看（12 条/页）与删除，表 `feedback`。另有鉴权 API `GET /api/feedback`、`DELETE /api/feedback/<id>`（密钥 `api_keys.feedback`），`.github/workflows/feedback.yml` 每周五 17:00（北京时间，cron UTC 09:00）拉取转 GitHub issue 后删除原条目，站点地址在 GitHub secrets `FEEDBACK_URL`/`FEEDBACK_API_KEY`。
 - API 鉴权公共函数 `api_key`/`api_authorized` 在 `helpers.py`：密钥存 `config.json` 的 `api_keys` 节（热读），请求带 `X-Api-Key` 或 Bearer，hmac.compare_digest 恒时比较；不配即 401。
+- 主页去掉功能入口节（功能都在底部导航的 accesskey 数字键里），登录用户欢迎区只留 意见反馈 与 关于 两个入口。
+- 关于页 `/about`：版本号读 `.version` 文件（部署时写 tag 名，本地无此文件显示 dev）、GPLv3 链接跳 GNU 官网原文、第三方依赖许可证从根目录 `LICENSES` 现场拼（`about.py` 每次请求重读，改文件免重启）。`LICENSES` 由 `tools/gen_licenses.py` 从 venv 包元数据生成，依赖变更后重跑并提交。
+- 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。
 
 ## 介绍视频
 
@@ -79,12 +84,12 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 ## 运行与测试
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖
+uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
+./run.sh                     # 默认 0.0.0.0:8000，PORT 可覆盖；缺 .venv 或依赖较新时自动同步
 
 .venv/bin/python tests/mock_openai.py &   # 模拟 OpenAI，监听 5801
 .venv/bin/python tests/test_flow.py       # 端到端测试
+.venv/bin/python tools/gen_licenses.py    # 依赖变更后重新生成 LICENSES
 ```
 
 测试会临时改写 `config.json`，跑完还原。改动后必须跑通全部断言再提交。

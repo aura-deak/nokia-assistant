@@ -97,11 +97,13 @@
 ## 运行
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-./run.sh            # 默认 0.0.0.0:8000
+uv venv .venv                # 或 python3 -m venv .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+./run.sh            # 默认 0.0.0.0:8000；没有 .venv 或依赖较新时自动同步
 PORT=8080 ./run.sh  # 换端口
 ```
+
+`run.sh` 用 [uv](https://docs.astral.sh/uv/) 管依赖（机器没装 uv 时退回 venv + pip），只要 `requirements.txt` 比 `.venv` 新就会重建并重装。
 
 手机浏览器打开 `http://<电脑IP>:8000/`。
 
@@ -138,7 +140,17 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tests/test_flow.py       # 端到端测试
 ```
 
-测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、共享配额限制、公告板、意见反馈、用户统计页、SearXNG 搜索、天气、RSS 订阅与分页，以及每个页面无 CSS/JS 且小于 8KB。
+测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、小说上传与章节分页、阅读进度、共享配额限制、公告板、意见反馈、用户统计页、SearXNG 搜索、天气、RSS 订阅与分页、关于页，以及每个页面无 CSS/JS 且小于 8KB。
+
+## 依赖许可
+
+第三方依赖的许可证清单在根目录 `LICENSES`（包名 → 许可证一行一条），由 `tools/gen_licenses.py` 从 venv 的包元数据自动生成；依赖升级后重新跑一次并提交：
+
+```sh
+.venv/bin/python tools/gen_licenses.py
+```
+
+关于页（`/about`）会现场读取它渲染列表，同时显示版本号（`.version` 文件，部署时写入 tag 名）和 GPLv3 原文链接。
 
 ## 已知限制
 
@@ -167,7 +179,9 @@ feedback.py   意见反馈（用户提交、管理员查看/删除 + 鉴权 API�
 db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
+about.py      关于页（版本号 + GPLv3 链接 + LICENSES 列表）
 templates/    纯 HTML 模板
+tools/        gen_licenses.py 生成依赖许可证清单
 ```
 
 ## 许可
