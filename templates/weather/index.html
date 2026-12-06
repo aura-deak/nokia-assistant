@@ -3,6 +3,11 @@
 {% block body %}
 <h2>天气</h2>
 <p>Open-Meteo 免费接口（无密钥），输入中英文地名查询。</p>
+{% if saved %}
+<p>我的地点:
+{% for p in saved %}{% if not loop.first %} · {% endif %}<a href="/weather?pid={{ p.id }}">{{ p.name }}</a>{% endfor %}
+</p>
+{% endif %}
 <form method="get" action="/weather">
 <p>地名:<br><input type="text" name="q" size="28" value="{{ q }}"></p>
 <p><input type="submit" value="查询"></p>
@@ -11,7 +16,7 @@
 <hr>
 <p>找到 {{ candidates|length }} 个候选，请选择:</p>
 {% for c in candidates %}
-<p><a href="/weather?p={{ c.name|urlencode }}|{{ c.lat }}|{{ c.lon }}">{{ c.name }}</a>{% if c.region %}（{{ c.region }}）{% endif %}</p>
+<p><a href="/weather?p={{ c.name|urlencode }}|{{ c.lat }}|{{ c.lon }}|{{ c.region|urlencode }}">{{ c.name }}</a>{% if c.region %}（{{ c.region }}）{% endif %}</p>
 {% endfor %}
 {% endif %}
 {% if view and view.data %}
@@ -24,6 +29,15 @@
 {% for d in view.data.days %}
 <p>{{ d.date }}: {{ d.desc }}，{{ d.min }} ~ {{ d.max }}°C</p>
 {% endfor %}
+{% endif %}
+{% if view.savable %}
+<form method="post" action="/weather/save">
+<input type="hidden" name="p" value="{{ view.save_args }}">
+<p><input type="submit" value="保存这个地点"></p>
+</form>
+{% endif %}
+{% if show_saved %}
+<p>[<a href="/weather/del/{{ view.place_id }}">删除此地点</a>]</p>
 {% endif %}
 {% endif %}
 {% endblock %}

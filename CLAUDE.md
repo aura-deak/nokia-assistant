@@ -23,7 +23,7 @@ aichat.py     AI 对话（Pydantic AI）
 novels.py     云小说（含快照下载与 TXT 转换）
 snapshot.py   诺基亚浏览器快照格式
 tools.py      词典（中英）+ 翻译 + 搜索（SearXNG JSON API）
-weather.py    天气（Open-Meteo，wttr.in 降级）
+weather.py    天气（Open-Meteo，wttr.in 降级，可存常用地名）
 rss.py        RSS 阅读器（feedparser，复用浏览防护）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
@@ -65,6 +65,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 公告发布 API：`POST /api/announce`（JSON `{author?, content}`），密钥存 `config.json` 的 `api_keys.announce`（热读），请求带 `X-Api-Key` 或 Bearer；`.github/workflows/announce.yml` 打 tag 时经它发版本日志（生成逻辑与 release 一致），站点地址在 GitHub secrets `ANNOUNCE_URL`/`ANNOUNCE_API_KEY`。
 - 用户活跃度：登录用户每次请求经限流中间件节流更新 `users.last_seen_at`（内存记号约 5 分钟一次，避免高频写库）；`/admin/stats` 为管理员统计页（总用户数、今日/近 7/近 30 天活跃、用户列表 12 条/页）。
 - 意见反馈：登录用户经 `/feedback` 提交（纯文本、单条 500 字内、换行保留），管理员经 `/admin/feedback` 查看（12 条/页）与删除，表 `feedback`。另有鉴权 API `GET /api/feedback`、`DELETE /api/feedback/<id>`（密钥 `api_keys.feedback`），`.github/workflows/feedback.yml` 每周五 17:00（北京时间，cron UTC 09:00）拉取转 GitHub issue 后删除原条目，站点地址在 GitHub secrets `FEEDBACK_URL`/`FEEDBACK_API_KEY`。
+- 天气支持保存常用地名（表 `weather_places`，每账号最多 8 个，存名称+经纬度+行政区）：存过地点后进 `/weather` 直接展示第一个已存地点的天气，页顶「我的地点」可切换（`?pid=`）可删（`/weather/del/<id>`）；查询/候选页选中的地点可经 `/weather/save` 存为常用。
 - API 鉴权公共函数 `api_key`/`api_authorized` 在 `helpers.py`：密钥存 `config.json` 的 `api_keys` 节（热读），请求带 `X-Api-Key` 或 Bearer，hmac.compare_digest 恒时比较；不配即 401。
 - 主页去掉功能入口节（功能都在底部导航的 accesskey 数字键里），登录用户欢迎区只留 意见反馈 与 关于 两个入口。
 - 关于页 `/about`：版本号读 `.version` 文件（部署时写 tag 名，本地无此文件显示 dev）、GPLv3 链接跳 GNU 官网原文、第三方依赖许可证从根目录 `LICENSES` 现场拼（`about.py` 每次请求重读，改文件免重启）。`LICENSES` 由 `tools/gen_licenses.py` 从 venv 包元数据生成，依赖变更后重跑并提交。

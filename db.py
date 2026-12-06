@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS feedback (
     content TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS weather_places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    lat TEXT NOT NULL,
+    lon TEXT NOT NULL,
+    region TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -149,6 +158,15 @@ def _migrate(con):
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT DEFAULT '',
         content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
+    con.execute("""CREATE TABLE IF NOT EXISTS weather_places (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        lat TEXT NOT NULL,
+        lon TEXT NOT NULL,
+        region TEXT DEFAULT '',
         created_at TEXT NOT NULL
     )""")
     cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]

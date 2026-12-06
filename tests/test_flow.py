@@ -732,7 +732,8 @@ check("浏览页搜索跳转到/search", r.status_code == 302
 
 # ---- 6b. 天气（Open-Meteo，外部免费接口）----
 r = s.get(BASE + "/weather")
-check("天气页可访问", "Open-Meteo" in r.text, r.text[:300])
+check("天气页可访问", ("Open-Meteo" in r.text and "地名:" in r.text)
+      or "我的地点" in r.text, r.text[:300])
 r = s.get(BASE + "/weather", params={"q": "北京"})
 check("天气地名搜索有结果", ("候选" in r.text and "href=\"/weather?p=" in r.text)
       or "现在:" in r.text, r.text[:300])
@@ -743,6 +744,35 @@ check("天气页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
 check("天气页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
 r = requests.get(BASE + "/weather", allow_redirects=False)
 check("未登录进不了天气页", r.status_code in (302, 308), str(r.status_code))
+
+# ---- 6b-2. 天气：保存地点，进界面直接看 ----
+r = s.post(BASE + "/weather/save",
+           data={"p": "北京|39.9075|116.39723|北京|中国"},
+           allow_redirects=True)
+check("保存地点成功", "我的地点" in r.text and "北京" in r.text, r.text[:300])
+r = s.get(BASE + "/weather")
+check("进界面直接看已存天气", "现在:" in r.text and "°C" in r.text, r.text[:300])
+check("已存地点展示带删除", "删除此地点" in r.text, r.text[:400])
+check("已存地点页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+# 重复保存被拦
+r = s.post(BASE + "/weather/save",
+           data={"p": "北京|39.9075|116.39723|北京|中国"},
+           allow_redirects=True)
+check("重复保存被拦", "已经保存" in r.text, r.text[:300])
+# 坏参数被拦
+r = s.post(BASE + "/weather/save", data={"p": "坏参数"}, allow_redirects=True)
+check("保存坏参数被拦", "地点参数无效" in r.text, r.text[:300])
+# 无效地点编号
+r = s.get(BASE + "/weather", params={"pid": "99999"})
+check("无效地点编号被拦", "没有这个已存地点" in r.text, r.text[:300])
+# 删除后回到查询页
+pid = re.search(r'/weather/del/(\d+)', s.get(BASE + "/weather").text)
+if pid:
+    r = s.get(BASE + "/weather/del/" + pid.group(1), allow_redirects=True)
+    check("删除地点成功", "我的地点" not in r.text and "现在:" not in r.text,
+          r.text[:300])
+else:
+    check("找到已存地点的删除链接", False, "未找到 /weather/del/ 链接")
 
 # ---- 6c. RSS 阅读器（本地 mock 源 + 进程内 test_client）----
 import threading as _th2

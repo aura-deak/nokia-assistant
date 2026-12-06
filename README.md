@@ -62,7 +62,9 @@
 <details>
 <summary><b>天气</b>（<code>/weather</code>）</summary>
 
-[Open-Meteo](https://open-meteo.com/) 免费接口，无需密钥。地理编码支持中英文地名（同名地点列出候选让你挑，只有一个时直接展示），页面给出当前天气与三天预报。Open-Meteo 不可用时自动降级 [wttr.in](https://wttr.in/)（仍拿 JSON，不抓页面）。需要登录。
+[Open-Meteo](https://open-meteo.com/) 免费接口，无需密钥。地理编码支持中英文地名（同名地点列出候选让你挑，只有一个时直接展示），页面给出当前天气与三天预报。Open-Meteo 不可用时自动降级 [wttr.in](https://wttr.in/)（仍拿 JSON，不抓页面）。
+
+查询结果可以存为常用地点（每账号最多 8 个，存名称和经纬度跟账号走）：之后进天气页直接显示第一个已存地点的天气，页顶「我的地点」一行可切换、可删除。需要登录。
 
 </details>
 
