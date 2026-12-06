@@ -1,17 +1,12 @@
-"""词典与搜索：走免费公开 API，无需密钥。
+"""词典与翻译：走免费公开 API，无需密钥。
 - 词典：有道 jsonapi（英汉/汉英双向，含音标、词性、释义）
 - 翻译：Google gtx（自动识别源语言，中英文互译），失败回退 MyMemory
-- 搜索：SearXNG（format=json 的 API，不再抓搜索引擎结果页；
-  自托管实例地址由 config.json 的 searxng_url 配置，测试/开发时
-  可指向本地 docker 实例）
+搜索已并入浏览页（/browse/search，走 SearXNG JSON API）。
 固定域名硬编码，不把用户输入拼进 URL 主机部分，无 SSRF 面。"""
 
-import json
-import os
 import re
-import time
+
 import requests
-from urllib.parse import quote
 
 from flask import Blueprint, render_template, request
 
@@ -21,30 +16,6 @@ bp = Blueprint("tools", __name__)
 
 TIMEOUT = (6, 15)
 UA = "Mozilla/5.0 (Linux; U; Android 4.1) AppleWebKit/534.30 (KHTML, like Gecko)"
-
-# SearXNG 实例地址：环境变量优先，其次 config.json 的 searxng_url。
-_DEFAULT_SEARXNG = "http://127.0.0.1:8888"
-_CFG_CACHE = {"ts": 0, "url": None}
-_CFG_TTL = 5          # 秒，与 browse 节的做法一致：改完免重启
-
-
-def _searxng_url():
-    env = os.environ.get("SEARXNG_URL")
-    if env:
-        return env.rstrip("/")
-    now = time.time()
-    if _CFG_CACHE["url"] is None or now - _CFG_CACHE["ts"] > _CFG_TTL:
-        _CFG_CACHE["url"] = _DEFAULT_SEARXNG
-        try:
-            with open("config.json", encoding="utf-8") as f:
-                cfg = json.load(f)
-            u = cfg.get("searxng_url")
-            if isinstance(u, str) and u.strip():
-                _CFG_CACHE["url"] = u.strip().rstrip("/")
-        except (OSError, ValueError):
-            pass
-        _CFG_CACHE["ts"] = now
-    return _CFG_CACHE["url"]
 
 
 def _clean_query(q, limit=60):
@@ -128,26 +99,6 @@ def _translate(text):
     return {"text": data["responseData"]["translatedText"], "from": "mymemory"}
 
 
-def _searxng_search(q):
-    """走 SearXNG 的 JSON API（format=json），返回前 8 条结果。
-    点开结果由网页辅助浏览打开（沿用原维基搜索的出口）。"""
-    r = requests.get(_searxng_url() + "/search",
-                     params={"q": q, "format": "json", "language": "zh-CN"},
-                     headers={"User-Agent": UA}, timeout=TIMEOUT)
-    r.raise_for_status()
-    data = r.json()
-    hits = []
-    for it in data.get("results", [])[:8]:
-        title = (it.get("title") or "").strip()
-        url = (it.get("url") or "").strip()
-        if not title or not url.startswith(("http://", "https://")):
-            continue
-        snip = re.sub(r"<[^>]+>", "", it.get("content") or "")[:160]
-        hits.append({"title": title[:80], "snip": snip,
-                     "url": "/browse?url=" + quote(url, safe="")})
-    return hits
-
-
 @bp.route("/dict", methods=["GET", "POST"])
 @login_required
 def dictionary():
@@ -172,18 +123,3 @@ def dictionary():
         result = {"word": word, "phonetic": "", "senses": [],
                   "not_found": True}
     return render_template("tools/dict.html", result=result, word=word, trans=trans)
-
-
-@bp.route("/search", methods=["GET", "POST"])
-@login_required
-def search():
-    q = (request.values.get("q") or "").strip()[:100]
-    if not q:
-        return render_template("tools/search.html", hits=None, q="")
-    try:
-        hits = _searxng_search(q)
-    except requests.exceptions.RequestException:
-        return msg_page("搜索失败", ["搜索接口暂时不可用，请稍后再试。"], back="/search")
-    except ValueError:
-        return msg_page("搜索失败", ["搜索接口返回异常，请稍后再试。"], back="/search")
-    return render_template("tools/search.html", hits=hits, q=q)

@@ -294,7 +294,7 @@ try:
 finally:
     _browse._check_host = _orig_check
     _browse._http_get = _orig_get
-    _site_srv.shutdown()
+    # mock 站留到 3b 之后再关：下面 ssrf_guard=False 用例要经它验证真的放行
 
 # ---- 3b. 浏览策略开关（config.json browse 节） ----
 # 进程内 test_client + 本地 mock 站，不依赖外网；write_cfg 会覆盖整个文件
@@ -317,7 +317,9 @@ check("开关默认:本机地址被拦", "不可访问" in r.text, r.text[:200])
 _orig_get2 = _browse._http_get
 _browse._http_get = requests.get
 try:
-    write_cfg(browse={"ssrf_guard": False})
+    # 关掉地址黑名单，但协议/端口/主机名校验仍保留（见 _check_host 文档），
+    # 所以 mock 站的 5802 端口要显式加进 ssrf_ports
+    write_cfg(browse={"ssrf_guard": False, "ssrf_ports": [80, 443, 8080, 5802]})
     _reset_browse()
     r = _tc2.get("/browse?url=" + _uq("http://127.0.0.1:5802/", safe=""))
     check("开关ssrf_guard=False放行本机", "主页" in r.text and "搜" in r.text, r.text[:300])
@@ -368,6 +370,8 @@ finally:
     _browse._http_get = _orig_get2
     write_cfg()
     _reset_browse()
+_site_srv.shutdown()
+_site_srv.server_close()
 
 # ---- 4. AI 对话 ----
 KEYS_PATH = os.path.join(BASE_DIR, "data", "api_keys.json")
@@ -719,16 +723,20 @@ finally:
 check("config.json已还原", json.loads(open(CONFIG_PATH, encoding="utf-8").read())
       == json.loads(orig_cfg), "")
 
-# ---- 6. 网页搜索（SearXNG API，本地 docker 实例 127.0.0.1:8888）----
-r = s.get(BASE + "/search")
-check("搜索页可访问", "SearXNG" in r.text, r.text[:300])
-r = s.get(BASE + "/search", params={"q": "诺基亚"})
-check("SearXNG搜索返回结果", "诺基亚" in r.text and "/browse?url=" in r.text,
+# ---- 6. 网页搜索（并入浏览页，SearXNG API，本地 docker 实例 127.0.0.1:8888）----
+r = s.get(BASE + "/browse")
+check("浏览页有搜索框", 'action="/browse/search"' in r.text
+      and "wiby" not in r.text, r.text[:300])
+r = s.get(BASE + "/browse/search", params={"q": "诺基亚"})
+check("浏览页搜索原地返回结果", "搜索结果" in r.text and "/browse?url=" in r.text,
       r.text[:300])
 check("搜索结果页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
-r = s.get(BASE + "/browse/search", params={"q": "诺基亚"}, allow_redirects=False)
-check("浏览页搜索跳转到/search", r.status_code == 302
-      and "/search?q=" in r.headers.get("Location", ""), str(r.status_code))
+r = s.get(BASE + "/browse/search")
+check("空关键词回浏览页", "快捷入口" in r.text and "搜索结果" not in r.text,
+      r.text[:300])
+r = s.get(BASE + "/search")
+check("独立搜索页已移除", r.status_code == 404, str(r.status_code))
+check("导航无搜索入口", 'href="/search"' not in s.get(BASE + "/").text, "")
 
 # ---- 6b. 天气（Open-Meteo，外部免费接口）----
 r = s.get(BASE + "/weather")

@@ -12,6 +12,8 @@
 
 服务器替手机抓取网页，去掉 CSS、JavaScript、图片和注释，剩下的正文按 5000 字符左右分页，链接全部改写成站内代理链接。搜索框、下拉框、按钮这类交互元素保留，表单转成经代理的 GET 提交，输入的内容并进目标地址。需要登录。
 
+浏览页自带搜索框（`/browse/search`），走自托管 [SearXNG](https://docs.searxng.org/) 的 JSON API（`format=json`），结果原地列出、点开后同样由代理打开；实例地址在 `config.json` 的 `searxng_url` 配置（5 秒热读，改完免重启）。原来单独的搜索页和 wiby 结果页都已去掉。
+
 抓取用 [ssrfguard](https://pypi.org/project/ssrfguard/) 做防护：先把域名解析出来，校验每个地址，然后直连这个已验证的 IP，域名中途改指向骗不过去，重定向的每一跳同样检查；内网地址和 80/443/8080 以外的端口直接拒绝。
 
 抓取前会读取目标站点的 `robots.txt`，被禁止的路径直接拦下（按站点缓存 1 小时，UA 为 `NokiaAssistantProxy`）；**没有 robots.txt 的站点视为不允许抓取**。页面编码自动识别并统一转 UTF-8（HTTP 头声明 → HTML meta 声明 → 字符集探测），老站的 GBK/GB2312 不会乱码。
@@ -53,9 +55,9 @@
 </details>
 
 <details>
-<summary><b>词典与搜索</b>（<code>/dict</code>、<code>/search</code>）</summary>
+<summary><b>词典与翻译</b>（<code>/dict</code>）</summary>
 
-都走免费公开接口、不需要密钥。词典用有道 jsonapi，支持中英双向查词和翻译。搜索走自托管 [SearXNG](https://docs.searxng.org/) 的 JSON API（`format=json`），不再抓搜索引擎结果页——直接拿结构化结果渲染，点开后由网页辅助浏览打开；实例地址在 `config.json` 的 `searxng_url` 配置（5 秒热读，改完免重启），测试时可用本地 docker 实例。需要登录，避免被滥用。
+都走免费公开接口、不需要密钥。词典用有道 jsonapi，支持中英双向查词和翻译。网页搜索已并入辅助浏览页，见上面「网页辅助浏览」。需要登录，避免被滥用。
 
 </details>
 
@@ -166,11 +168,11 @@ PORT=8080 ./run.sh  # 换端口
 ```
 app.py        入口：蓝图注册、限流中间件、错误页
 auth.py       注册、登录、登出、验证码
-browse.py     网页抓取、清洗、分页
+browse.py     网页抓取、清洗、分页、站内搜索（SearXNG）
 aichat.py     AI 对话（Pydantic AI）
 novels.py     云小说（含快照下载与 TXT 转换）
 snapshot.py   诺基亚浏览器快照格式
-tools.py      词典（中英）+ 翻译 + 搜索（SearXNG JSON API）
+tools.py      词典（中英）+ 翻译（搜索已并入浏览页）
 weather.py    天气（Open-Meteo，wttr.in 降级）
 rss.py        RSS 阅读器（feedparser）
 game.py       52 周奋斗（FightOrRest 重实现）

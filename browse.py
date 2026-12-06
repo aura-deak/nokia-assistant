@@ -6,6 +6,7 @@ import html
 import ipaddress
 import json
 import math
+import os
 import re
 import socket
 import threading
@@ -150,6 +151,51 @@ def _user_links():
         "SELECT id, name, url FROM quick_links WHERE user_id = ? ORDER BY id",
         (uid,)).fetchall()
     return rows
+
+
+# SearXNG 实例地址：环境变量优先，其次 config.json 的 searxng_url。
+_DEFAULT_SEARXNG = "http://127.0.0.1:8888"
+_SEARX_CACHE = {"ts": 0.0, "url": None}
+_SEARX_TTL = 5        # 秒，与 browse 节的做法一致：改完免重启
+
+
+def _searxng_url():
+    env = os.environ.get("SEARXNG_URL")
+    if env:
+        return env.rstrip("/")
+    now = time.time()
+    if _SEARX_CACHE["url"] is None or now - _SEARX_CACHE["ts"] > _SEARX_TTL:
+        _SEARX_CACHE["url"] = _DEFAULT_SEARXNG
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                cfg = json.load(f)
+            u = cfg.get("searxng_url")
+            if isinstance(u, str) and u.strip():
+                _SEARX_CACHE["url"] = u.strip().rstrip("/")
+        except (OSError, ValueError):
+            pass
+        _SEARX_CACHE["ts"] = now
+    return _SEARX_CACHE["url"]
+
+
+def _searxng_search(q):
+    """走 SearXNG 的 JSON API（format=json），返回前 8 条结果。
+    点开结果由网页辅助浏览打开。"""
+    r = requests.get(_searxng_url() + "/search",
+                     params={"q": q, "format": "json", "language": "zh-CN"},
+                     headers={"User-Agent": UA}, timeout=(6, 15))
+    r.raise_for_status()
+    data = r.json()
+    hits = []
+    for it in data.get("results", [])[:8]:
+        title = (it.get("title") or "").strip()
+        url = (it.get("url") or "").strip()
+        if not title or not url.startswith(("http://", "https://")):
+            continue
+        snip = re.sub(r"<[^>]+>", "", it.get("content") or "")[:160]
+        hits.append({"title": title[:80], "snip": snip,
+                     "url": "/browse?url=" + quote(url, safe="")})
+    return hits
 
 
 def _all_links():
@@ -607,7 +653,8 @@ def _normalize_url(u):
 def browse_page():
     url = _normalize_url(request.args.get("url"))
     if not url:
-        return render_template("browse/index.html", links=_all_links())
+        return render_template("browse/index.html", links=_all_links(),
+                               q="", hits=None)
     page = max(1, int(request.args.get("page", 1) or 1))
     token = request.args.get("t", "")
 
@@ -685,13 +732,20 @@ def browse_page():
 @bp.route("/browse/search")
 @login_required
 def browse_search():
-    q = (request.args.get("q") or "").strip()
-    if not q:
-        return render_template("browse/index.html", links=_all_links())
-    # 搜索改走 SearXNG JSON API（tools 模块渲染结构化结果页），
-    # 不再经代理抓 wiby.me 的结果页。
-    from flask import redirect
-    return redirect("/search?q=" + quote(q, safe=""))
+    """浏览页内搜索：走 SearXNG JSON API，结果原地渲染（替代原 wiby 表单）。"""
+    q = (request.args.get("q") or "").strip()[:100]
+    hits = None
+    if q:
+        try:
+            hits = _searxng_search(q)
+        except requests.exceptions.RequestException:
+            return msg_page("搜索失败", ["搜索接口暂时不可用，请稍后再试。"],
+                            back="/browse")
+        except ValueError:
+            return msg_page("搜索失败", ["搜索接口返回异常，请稍后再试。"],
+                            back="/browse")
+    return render_template("browse/index.html", links=_all_links(),
+                           q=q, hits=hits)
 
 
 @bp.route("/browse/links/add", methods=["POST"])
