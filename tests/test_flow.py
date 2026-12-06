@@ -942,6 +942,32 @@ try:
     r = requests.get(BASE + "/admin/stats", allow_redirects=False)
     check("统计页游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
 
+    # 7c-2. 主页去掉功能入口节，反馈与关于入口移至欢迎区；关于页
+    r = s.get(BASE + "/")
+    check("主页无功能入口节", "功能入口" not in r.text and "accesskey=\"1\">网页辅助浏览" not in r.text, r.text[:300])
+    check("主页有反馈入口", "意见反馈" in r.text and 'href="/feedback"' in r.text, r.text[:300])
+    check("主页有关于入口", 'href="/about"' in r.text, r.text[:300])
+    r = requests.get(BASE + "/about")
+    check("关于页可访问", "关于" in r.text and "GPLv3" in r.text, r.text[:300])
+    check("关于页GPLv3链GNU", "https://www.gnu.org/licenses/gpl-3.0.html" in r.text, r.text[:300])
+    check("关于页显示版本", "版本" in r.text, r.text[:300])
+    check("关于页列依赖许可", "Flask" in r.text and ("MIT" in r.text or "BSD" in r.text), r.text[:300])
+    check("关于页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
+    check("关于页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    r = s.get(BASE + "/browse")
+    check("浏览页有添加入口", "添加快捷入口" in r.text, r.text[:200])
+    # 自定义入口与内置入口之间有 <br> 分隔（先加一个自定义入口再验证）
+    s.post(BASE + "/browse/links/add", data={"name": "测试站", "url": "https://www.iana.org/domains/example"})
+    r = s.get(BASE + "/browse")
+    check("浏览页快捷入口分组断行", "</a>]\n\n[<a href=\"/browse?url=https%3A//www.iana.org" in r.text,
+          r.text[:600])
+    # 删掉刚加的自定义入口，恢复现场
+    m4 = re.search(r'/browse/links/(\d+)/delete', r.text)
+    if m4:
+        s.post(BASE + "/browse/links/%s/delete" % m4.group(1))
+    r = s.get(BASE + "/browse")
+    check("浏览页自定义入口已删", "测试站" not in r.text, r.text[:400])
+
     # 7d. 意见反馈：用户发、管理员收
     r = s2.get(BASE + "/feedback")
     check("反馈页登录可用", "意见反馈" in r.text and "提交反馈" in r.text, r.text[:300])

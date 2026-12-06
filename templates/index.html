@@ -6,6 +6,7 @@
 <p>[<a href="/login">登录</a>] [<a href="/register">注册</a>]</p>
 {% else %}
 <p>欢迎回来，{{ user.username }}。账号状态全站同步。</p>
+<p>[<a href="/feedback">意见反馈</a>] [<a href="/about">关于</a>]</p>
 {% endif %}
 <hr>
 <p><b>公告板</b>{% if page > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
@@ -28,26 +29,5 @@
 <p><textarea name="content" rows="3" cols="28"></textarea></p>
 <p><input type="submit" value="发布"></p>
 </form>
-{% endif %}
-{% if user %}
-<hr>
-<p><b>功能入口</b></p>
-<p><b>[1] <a href="/browse" accesskey="1">网页辅助浏览</a></b><br>
-由服务器代下载网页，去除样式/脚本/图片/注释并自动分页，小内存手机也能流畅打开。</p>
-<p><b>[2] <a href="/ai/" accesskey="2">AI 对话</a></b><br>
-登录后使用。API 授权信息随账号保存；回复在服务端生成，手动刷新即可查看。</p>
-<p><b>[3] <a href="/novel" accesskey="3">云小说</a></b><br>
-登录可上传小说、管理书架；无需登录，凭分享链接也能直接阅读。</p>
-<p><b>[4] <a href="/dict" accesskey="4">词典</a></b><br>
-英汉/汉英词典加翻译，免费公开接口，查音标、词性、释义，句子也能翻。</p>
-<p><b>[5] <a href="/search" accesskey="5">搜索</a></b><br>
-自托管 SearXNG 元搜索接口，返回结构化结果，点开即用辅助浏览打开。</p>
-<p><b>[6] <a href="/weather" accesskey="6">天气</a></b><br>
-Open-Meteo 免费接口，中英文地名查询，当前天气加三天预报。</p>
-<p><b>[7] <a href="/rss" accesskey="7">RSS阅读</a></b><br>
-订阅资讯源的更新，正文去掉格式纯文字阅读，自动分页。</p>
-<p><b>[8] <a href="/game" accesskey="8">52周奋斗</a></b><br>
-一周一次选择，休息还是奋斗，52 周攒成就的小游戏。</p>
-<p>[<a href="/feedback">意见反馈</a>]</p>
 {% endif %}
 {% endblock %}
