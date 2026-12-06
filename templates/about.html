@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}关于 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>关于</h2>
+<p>版本：{{ version }}<br>
+作者：<a href="https://github.com/aura-deak">aura-deak</a><br>
+源码：<a href="https://github.com/aura-deak/nokia-assistant">GitHub</a></p>
+<p>本项目以 <a href="{{ gplv3_url }}">GPLv3</a> 许可证发布。</p>
+<p><b>第三方依赖</b>（按依赖包名列出其许可证）：</p>
+{% for name, lic in licenses %}
+<p>{{ name }}: {{ lic }}</p>
+{% else %}
+<p>无依赖信息。</p>
+{% endfor %}
+{% endblock %}

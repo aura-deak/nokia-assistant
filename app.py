@@ -19,6 +19,7 @@ import rss
 import announce
 import feedback
 import game
+import about
 import ratelimit
 
 # 活跃度记录：每个用户最多 5 分钟落一次库，避免高频写
@@ -88,6 +89,7 @@ def create_app():
     app.register_blueprint(announce.bp)
     app.register_blueprint(feedback.bp)
     app.register_blueprint(game.bp)
+    app.register_blueprint(about.bp)
 
     @app.route("/")
     def index():
