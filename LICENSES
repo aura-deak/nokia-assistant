@@ -1,0 +1,46 @@
+# 第三方依赖许可证清单
+#
+# 由 tools/gen_licenses.py 从 venv 包元数据自动生成，请勿手改。
+# 依赖变更后重新运行：.venv/bin/python tools/gen_licenses.py
+
+
+annotated-types: MIT
+anyio: MIT
+beautifulsoup4: MIT
+blinker: MIT
+certifi: MPL-2.0
+charset-normalizer: MIT
+click: BSD-3-Clause
+easy-captcha-python: Apache-2.0
+feedparser: BSD-2-Clause
+feedparser-sgmllib: PSF-2.0
+Flask: BSD-3-Clause
+genai-prices: MIT
+griffelib: ISC
+h11: MIT
+httpcore2: BSD-3-Clause
+httpx2: BSD-3-Clause
+idna: BSD-3-Clause
+itsdangerous: BSD
+Jinja2: BSD
+jiter: MIT
+logfire-api: MIT
+MarkupSafe: BSD-3-Clause
+openai: Apache-2.0
+opentelemetry-api: Apache-2.0
+pillow: MIT-CMU
+pydantic: MIT
+pydantic-ai-slim: MIT
+pydantic-graph: MIT
+pydantic_core: MIT
+regex: Apache-2.0 AND CNRI-Python
+requests: Apache-2.0
+sniffio: MIT OR Apache-2.0
+soupsieve: MIT
+ssrfguard: Apache-2.0
+tiktoken: MIT
+truststore: MIT
+typing-inspection: MIT
+typing_extensions: PSF-2.0
+urllib3: MIT
+Werkzeug: BSD-3-Clause
