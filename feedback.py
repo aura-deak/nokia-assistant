@@ -1,4 +1,4 @@
-"""意见反馈：登录用户提交，管理员（config.json admin_users）查看。
+"""意见反馈：登录用户在设置页提交，管理员（config.json admin_users）查看。
 内容存 SQLite feedback 表，每条 500 字内，纯文本换行保留。
 管理员查看页 12 条/页，可逐条删除。
 另有带鉴权的 JSON API（GET /api/feedback、DELETE /api/feedback/<id>）：
@@ -10,37 +10,13 @@ import json
 from flask import Blueprint, redirect, request
 
 from db import get_db
-from helpers import api_authorized, current_user, is_admin, login_required, msg_page, now_str
+from helpers import api_authorized, current_user, is_admin, msg_page
 
 bp = Blueprint("feedback", __name__)
 
 # 单条字数上限与查看页每页条数（页面预算）
 CONTENT_CAP = 500
 PAGE_SIZE = 12
-
-
-@bp.route("/feedback")
-@login_required
-def page():
-    """提交页：表单 + 说明。提交后跳提示页。"""
-    from flask import render_template
-    return render_template("feedback.html", cap=CONTENT_CAP)
-
-
-@bp.route("/feedback/submit", methods=["POST"])
-@login_required
-def submit():
-    content = (request.form.get("content") or "").strip()
-    if not content:
-        return msg_page("提交失败", ["反馈内容不能为空。"], back="/feedback")
-    if len(content) > CONTENT_CAP:
-        return msg_page("提交失败", ["反馈不能超过 %d 个字。" % CONTENT_CAP], back="/feedback")
-    user = current_user()
-    db = get_db()
-    db.execute("INSERT INTO feedback(username,content,created_at) VALUES(?,?,?)",
-               (user["username"], content, now_str()))
-    db.commit()
-    return msg_page("反馈已提交", ["感谢反馈，管理员会尽快查看。"], back="/feedback")
 
 
 def _admin_check():

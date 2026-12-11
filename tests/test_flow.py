@@ -1042,18 +1042,18 @@ try:
     r = s.get(BASE + "/browse")
     check("浏览页自定义入口已删", "测试站" not in r.text, r.text[:400])
 
-    # 7d. 意见反馈：用户发、管理员收
-    r = s2.get(BASE + "/feedback")
-    check("反馈页登录可用", "意见反馈" in r.text and "提交反馈" in r.text, r.text[:300])
-    r = requests.get(BASE + "/feedback", allow_redirects=False)
-    check("反馈页游客被拦", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
+    # 7d. 意见反馈：设置页提交、管理员收
+    r = s2.get(BASE + "/settings")
+    check("设置页有反馈表单", "意见反馈" in r.text and "提交反馈" in r.text, r.text[:400])
+    r = requests.get(BASE + "/feedback")
+    check("旧反馈页已移除", r.status_code == 404, r.status_code)
     # 提交（含换行）+ 空内容 + 超长
-    r = s2.post(BASE + "/feedback/submit", data={"content": "词典接口偶尔超时。\n希望能加夜间模式。"},
+    r = s2.post(BASE + "/settings/feedback", data={"content": "词典接口偶尔超时。\n希望能加夜间模式。"},
                 allow_redirects=True)
     check("反馈提交成功", "反馈已提交" in r.text, r.text[:300])
-    r = s2.post(BASE + "/feedback/submit", data={"content": "  "}, allow_redirects=True)
+    r = s2.post(BASE + "/settings/feedback", data={"content": "  "}, allow_redirects=True)
     check("空反馈被拦", "不能为空" in r.text, r.text[:200])
-    r = s2.post(BASE + "/feedback/submit", data={"content": "长" * 501}, allow_redirects=True)
+    r = s2.post(BASE + "/settings/feedback", data={"content": "长" * 501}, allow_redirects=True)
     check("超长反馈被拦", "不能超过" in r.text, r.text[:200])
     # 管理员查看：能看到内容和提交者
     r = s.get(BASE + "/admin/feedback")
@@ -1072,7 +1072,7 @@ try:
     check("管理员删除反馈", "词典接口偶尔超时" not in r.text, r.text[:300])
     # 分页：批量提交 25 条 → 26 条 → 12/页 → 3 页
     for _i in range(25):
-        s2.post(BASE + "/feedback/submit", data={"content": "批量反馈%d" % _i})
+        s2.post(BASE + "/settings/feedback", data={"content": "批量反馈%d" % _i})
     r = s.get(BASE + "/admin/feedback?page=3")
     check("反馈分页第3页", "第3/3页" in r.text, r.text[:300])
     check("反馈分页页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
@@ -1085,7 +1085,7 @@ try:
     check("反馈清理完毕", "批量反馈" not in s.get(BASE + "/admin/feedback").text, "")
     # 7d-2. 反馈拉取/删除 API：密钥鉴权（api_keys.feedback，热读）
     write_cfg(admin_users=[UNAME], api_keys={"feedback": "test-feedback-key"})
-    s2.post(BASE + "/feedback/submit", data={"content": "API拉取的反馈内容。"})
+    s2.post(BASE + "/settings/feedback", data={"content": "API拉取的反馈内容。"})
     r = requests.get(BASE + "/api/feedback", proxies={"http": None, "https": None})
     check("API无密钥401", r.status_code == 401 and r.json()["error"] == "unauthorized", r.text[:200])
     r = requests.get(BASE + "/api/feedback", headers={"X-Api-Key": "wrong"},
