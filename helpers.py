@@ -145,4 +145,6 @@ def nl2br(text):
 
 
 def register_filters(app):
+    from mdrender import render as render_markdown
     app.jinja_env.filters["nl2br"] = nl2br
+    app.jinja_env.filters["md"] = render_markdown

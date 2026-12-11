@@ -452,6 +452,10 @@ try:
     check("多行转<br>", "第二行用于测试换行渲染。" in r.text and "<br>" in r.text, r.text)
     check("新会话默认用个人接口模型", "模型=mock-a" in r.text, r.text)
     check("显示所用模型标签", "模型: 我的接口" in r.text, r.text)
+    check("AI回复渲染Markdown粗体", "<b>粗体</b>" in r.text, r.text[:600])
+    check("AI回复渲染Markdown代码", "<code>code</code>" in r.text, r.text[:600])
+    check("AI回复不显示原始Markdown符号",
+          "**粗体**" not in r.text and "`code`" not in r.text, r.text[:600])
     check("用户消息绿底", 'style="background-color:#99FF9E"' in r.text, r.text[:400])
     check("AI消息蓝底", 'style="background-color:#99C7FF"' in r.text, r.text[:400])
     check("对话页面小(%sKB)" % size_kb(r.text), size_kb(r.text) < 10, "")
@@ -477,6 +481,11 @@ try:
     check("锚点指向最后一条用户消息", m_last and m_anchor and m_last.group(1) == m_anchor.group(1),
           r.text[:300])
     check("聊天页手动刷新文案", "手动刷新" in r.text and "刷新本页" not in r.text, r.text[:300])
+    # 用户消息不按 Markdown 渲染（保持原文）
+    s.post(chat_url + "/send", data={"content": "**用户粗体**", "model": "free:mock-a"})
+    time.sleep(3)
+    r = s.get(chat_url)
+    check("用户消息不转Markdown", "<b>你:</b> **用户粗体**" in r.text, r.text[:800])
 
     # 游客：免登录使用免费模型
     g = requests.Session()

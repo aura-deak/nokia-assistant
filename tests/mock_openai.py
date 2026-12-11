@@ -31,7 +31,9 @@ class H(BaseHTTPRequestHandler):
         if not self.path.endswith("/chat/completions"):
             return self._send({"error": "not found"}, 404)
         last_user = next(m["content"] for m in reversed(req["messages"]) if m["role"] == "user")
-        reply = "(模型=%s) 收到你的消息: 「%s」。这是一条由模拟接口返回的非流式回复，共两行。\n第二行用于测试换行渲染。" % (
+        reply = ("(模型=%s) 收到你的消息: 「%s」。这是一条由模拟接口返回的非流式回复，共两行。\n"
+                 "第二行用于测试换行渲染。\n"
+                 "**粗体**和`code`是 Markdown 测试。") % (
             req.get("model", "?"), last_user[:50])
         time.sleep(2)
         return self._send({

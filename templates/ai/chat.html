@@ -19,7 +19,7 @@
 <p><input type="submit" value="重试"></p>
 </form>
 {% else %}
-<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|nl2br }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|md }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
 {% endif %}
 {% endfor %}
 <hr>
