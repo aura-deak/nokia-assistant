@@ -6,25 +6,11 @@
 <p>[<a href="/login">登录</a>] [<a href="/register">注册</a>]</p>
 {% endif %}
 <hr>
-<p><b>公告板</b>{% if page > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
-{% if anns %}
-{% for a in anns %}
-<p><b>{{ a.created_at }}</b> {{ a.author }}:<br>{{ a.content|nl2br }}</p>
-{% if admin %}
-<form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
-{% endif %}
-{% endfor %}
-{% if page > 1 %}[<a href="/?page={{ page - 1 }}">上一页</a>]{% endif %}
-{% if page < total_pages %}[<a href="/?page={{ page + 1 }}">下一页</a>]{% endif %}
+<p><b>公告板</b></p>
+{% if latest %}
+<p><b>{{ latest.created_at }}</b> {{ latest.author }}:<br>{{ latest.content|nl2br }}</p>
 {% else %}
 <p>暂无公告。</p>
 {% endif %}
-{% if admin %}
-<hr>
-<p><b>发布公告</b>（管理员）[<a href="/admin/stats">用户统计</a>] [<a href="/admin/feedback">反馈管理</a>]</p>
-<form method="post" action="/announce/post">
-<p><textarea name="content" rows="3" cols="28"></textarea></p>
-<p><input type="submit" value="发布"></p>
-</form>
-{% endif %}
+<p>共 {{ total }} 条 [<a href="/announcements">查看全部公告</a>]</p>
 {% endblock %}

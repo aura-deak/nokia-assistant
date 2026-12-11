@@ -1125,7 +1125,7 @@ finally:
 
 # ---- 7. 页面全局检查 ----
 for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss", "/features",
-             "/settings"]:
+             "/settings", "/announcements"]:
     r = s.get(BASE + path)
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
@@ -1157,26 +1157,31 @@ check("底栏功能已恢复", all(h in r.text for h in
       ['href="/browse"', 'href="/ai/"', 'href="/novel"', 'href="/dict"',
        'href="/weather"', 'href="/rss"', 'href="/game"']), r.text[-600:])
 
-# ---- 7b. 公告板：管理员可发布/删除，未登录只读 ----
+# ---- 7b. 公告板：主页只留最近一条，完整列表在 /announcements ----
 write_cfg(admin_users=[UNAME])
 try:
     # 普通登录用户看不到发布表单
-    r = s2.get(BASE + "/")
+    r = s2.get(BASE + "/announcements")
     check("非管理员看不到发布表单", "发布公告" not in r.text, r.text[:300])
-    # 管理员发布（含换行，验证 nl2br 渲染）
+    # 管理员发布（含换行，验证 nl2br 渲染）；发布后回公告列表页
     r = s.post(BASE + "/announce/post", data={"content": "欢迎使用诺基亚助手！\n第一条公告。"},
                allow_redirects=True)
     check("管理员发布成功", "欢迎使用诺基亚助手" in r.text, r.text[:300])
     check("公告换行渲染", "！<br>第一条公告。" in r.text, r.text[:300])
     aidm = re.search(r"/announce/(\d+)/delete", r.text).group(1)
     # 未登录也能看到公告（只读）
-    r = requests.get(BASE + "/")
+    r = requests.get(BASE + "/announcements")
     check("未登录可读公告", "欢迎使用诺基亚助手" in r.text, r.text[:300])
     check("未登录无删除按钮", "/announce/%s/delete" % aidm not in r.text, r.text[:300])
+    # 主页只显示最近一条摘要
+    r = requests.get(BASE + "/")
+    check("主页显示最近一条公告",
+          "欢迎使用诺基亚助手" in r.text and "查看全部公告" in r.text, r.text[:300])
+    check("主页无删除按钮", "/announce/%s/delete" % aidm not in r.text, r.text[:300])
     # 非管理员不能发也不能删
     r = s2.post(BASE + "/announce/post", data={"content": "越权发布"},
                 allow_redirects=True)
-    check("非管理员发布被拦", "越权发布" not in s2.get(BASE + "/").text
+    check("非管理员发布被拦", "越权发布" not in s2.get(BASE + "/announcements").text
           and "无权限" in r.text, r.text[:300])
     # 空内容与超长内容被拦
     r = s.post(BASE + "/announce/post", data={"content": "  "})
@@ -1186,22 +1191,27 @@ try:
     # 分页：发 8 条 → 9 条总量 → 6/页 → 2 页
     for _i in range(8):
         s.post(BASE + "/announce/post", data={"content": "批量公告%d" % _i})
-    r = s.get(BASE + "/?page=2")
+    r = s.get(BASE + "/announcements?page=2")
     check("公告分页第2页", "第2/2页" in r.text, r.text[:300])
-    check("公告主页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
-    r = s.get(BASE + "/?page=3")
+    check("公告列表页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
+    r = s.get(BASE + "/announcements?page=3")
     check("公告越界页回末页", "第2/2页" in r.text, r.text[:300])
+    # 主页摘要：最新一条 + 总条数，旧公告不出现
+    r = s.get(BASE + "/")
+    check("主页公告显示总条数", "共 9 条" in r.text, r.text[:300])
+    check("主页只显示最新一条", "批量公告7" in r.text and "批量公告0" not in r.text
+          and "欢迎使用诺基亚助手" not in r.text, r.text[:300])
     # 删除
     r = s.post(BASE + "/announce/%s/delete" % aidm, allow_redirects=True)
-    check("管理员删除公告", "欢迎使用诺基亚助手" not in r.text, r.text[:300])
+    check("管理员删除公告", "/announce/%s/delete" % aidm not in r.text, r.text[:300])
     # 清理批量公告
     while True:
-        r = s.get(BASE + "/")
+        r = s.get(BASE + "/announcements")
         m3 = re.search(r"/announce/(\d+)/delete", r.text)
         if not m3:
             break
         s.post(BASE + "/announce/%s/delete" % m3.group(1))
-    check("公告清理完毕", "批量公告" not in s.get(BASE + "/").text, "")
+    check("公告清理完毕", "批量公告" not in s.get(BASE + "/announcements").text, "")
     # 7b-2. 公告发布 API：密钥鉴权（api_keys.announce，热读）
     write_cfg(admin_users=[UNAME], api_keys={"announce": "test-announce-key"})
     r = requests.post(BASE + "/api/announce", json={"content": "无密钥发布"},
@@ -1224,8 +1234,11 @@ try:
                       headers={"Authorization": "Bearer test-announce-key"},
                       proxies={"http": None, "https": None})
     check("API Bearer发布201", r.status_code == 201 and r.json()["ok"] is True, r.text[:200])
+    r = requests.get(BASE + "/announcements")
+    check("API公告上公告页", "API发布公告内容" in r.text and "发布机器人" in r.text,
+          r.text[:300])
     r = requests.get(BASE + "/")
-    check("API公告上首页", "API发布公告内容" in r.text and "发布机器人" in r.text, r.text[:300])
+    check("主页更新为最新公告", "API发布公告内容" in r.text, r.text[:300])
     # 未配置密钥时一律 401（热读生效）
     write_cfg(admin_users=[UNAME])
     r = requests.post(BASE + "/api/announce", json={"content": "无密钥配置"},
@@ -1233,11 +1246,12 @@ try:
     check("API未配置密钥401", r.status_code == 401, r.text[:200])
     # 清理 API 公告
     while True:
-        r = s.get(BASE + "/")
+        r = s.get(BASE + "/announcements")
         m3 = re.search(r"/announce/(\d+)/delete", r.text)
         if not m3:
             break
         s.post(BASE + "/announce/%s/delete" % m3.group(1))
+    check("API公告清理完毕", "API发布公告内容" not in s.get(BASE + "/").text, "")
     write_cfg(admin_users=[UNAME])
     # 7c. 用户统计页（仅管理员可见，活跃度已由中间件记录）
     r = s.get(BASE + "/admin/stats")

@@ -97,15 +97,9 @@ def create_app():
 
     @app.route("/")
     def index():
-        user = current_user()
-        try:
-            page = max(1, int(request.args.get("page", 1) or 1))
-        except ValueError:
-            page = 1
-        rows, page, total_pages = announce._list_page(get_db(), page)
-        admin = bool(user and is_admin(user["username"]))
-        return render_template("index.html", user=user, anns=rows, page=page,
-                               total_pages=total_pages, admin=admin)
+        latest, total = announce._latest(get_db())
+        return render_template("index.html", user=current_user(), latest=latest,
+                               total=total)
 
     @app.route("/admin/stats")
     def admin_stats():
