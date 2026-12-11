@@ -543,6 +543,99 @@ try:
     r = s2.get(err_url)
     check("模型不可用给明确错误", "不可用或无权限" in r.text, r.text[:400])
     check("失败可重试按钮存在", "重试" in r.text, r.text[:400])
+
+    # ---- 4b. 隐私密码（测试功能，进程内 test_client）----
+    import sqlite3 as _sql
+    import secure as _secure
+    _tcp = _appmod.app.test_client()
+    _tcp.get("/captcha.png")
+    _tcp.post("/login", data={"username": UNAME, "password": "pass1234",
+                              "captcha": CAPTCHA_FIXED})
+
+    def _q(sql, args=()):
+        con = _sql.connect(os.path.join(BASE_DIR, "data", "nokia.db"))
+        try:
+            return con.execute(sql, args).fetchone()
+        finally:
+            con.close()
+
+    uid = _q("SELECT id FROM users WHERE username=?", (UNAME,))[0]
+    _q_msg = ("SELECT content FROM messages WHERE conv_id IN "
+              "(SELECT id FROM conversations WHERE user_id=?) "
+              "AND role='user' ORDER BY id LIMIT 1")
+    plain0 = _q(_q_msg, (uid,))[0]
+    plain_title = _q("SELECT title FROM conversations WHERE user_id=? "
+                     "ORDER BY id LIMIT 1", (uid,))[0]
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "set", "passwd": "1234", "passwd2": "1234"},
+                  follow_redirects=True)
+    check("设置隐私密码", "隐私密码已设置" in r.text, r.text[:300])
+    enc_msg = _q(_q_msg, (uid,))[0]
+    check("AI消息加密存储",
+          enc_msg.startswith("passwd_") and plain0 not in enc_msg, enc_msg[:60])
+    enc_title = _q("SELECT title FROM conversations WHERE user_id=? "
+                   "ORDER BY id LIMIT 1", (uid,))[0]
+    check("会话标题加密存储", enc_title.startswith("passwd_"), enc_title[:60])
+
+    # 驱逐解锁密钥 → AI 页只剩解锁表单
+    _secure.forget_key(uid)
+    r = _tcp.get("/ai/")
+    check("锁定后AI页只显示解锁表单",
+          "隐私密码" in r.text and 'name="passwd"' in r.text, r.text[:400])
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "unlock", "passwd": "0000", "next": "/ai/"},
+                  follow_redirects=True)
+    check("错误隐私密码被拒", "密码错误" in r.text, r.text[:300])
+    _tcp.post("/settings/passwd",
+              data={"do": "unlock", "passwd": "1234", "next": "/ai/"},
+              follow_redirects=True)
+    r = _tcp.get("/ai/")
+    check("正确密码解锁后可进AI页",
+          "AI 对话" in r.text and "隐私密码" not in r.text, r.text[:400])
+    check("解锁后标题解密可见", plain_title in r.text, r.text[:500])
+    conv_id = _q("SELECT id FROM conversations WHERE user_id=? "
+                 "ORDER BY id DESC LIMIT 1", (uid,))[0]
+    r = _tcp.get("/ai/c/%d" % conv_id)
+    check("解锁后消息解密可读", "收到你的消息" in r.text, r.text[:500])
+
+    # 20 分钟无活动 → 密钥过期
+    key, _ts = _secure._KEYS[uid]
+    _secure._KEYS[uid] = (key, time.time() - _secure.EVICTION - 1)
+    r = _tcp.get("/ai/")
+    check("20分钟无活动自动锁定",
+          "隐私密码" in r.text and 'name="passwd"' in r.text, r.text[:400])
+
+    # 修改密码：旧密码重包密钥，记录不重新加密
+    _tcp.post("/settings/passwd",
+              data={"do": "unlock", "passwd": "1234", "next": "/settings"},
+              follow_redirects=True)
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "change", "old": "1234", "passwd": "5678"},
+                  follow_redirects=True)
+    check("修改隐私密码", "隐私密码已修改" in r.text, r.text[:300])
+    _secure.forget_key(uid)
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "unlock", "passwd": "1234", "next": "/ai/"},
+                  follow_redirects=True)
+    check("修改后旧密码失效", "密码错误" in r.text, r.text[:300])
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "unlock", "passwd": "5678", "next": "/ai/"},
+                  follow_redirects=True)
+    r = _tcp.get("/ai/")
+    check("修改后新密码可解锁", "AI 对话" in r.text, r.text[:300])
+
+    # 解除：记录解密回明文，密钥字段清空
+    r = _tcp.post("/settings/passwd",
+                  data={"do": "clear", "passwd": "5678"},
+                  follow_redirects=True)
+    check("解除隐私密码", "隐私密码已解除" in r.text, r.text[:300])
+    after_msg = _q(_q_msg, (uid,))[0]
+    check("解除后消息恢复明文", after_msg == plain0, after_msg[:80])
+    after_title = _q("SELECT title FROM conversations WHERE user_id=? "
+                     "ORDER BY id LIMIT 1", (uid,))[0]
+    check("解除后标题恢复明文", after_title == plain_title, after_title[:80])
+    pa = _q("SELECT passwd_a FROM users WHERE id=?", (uid,))[0]
+    check("解除后密钥字段清空", pa == "", pa[:40])
 finally:
     with open(KEYS_PATH, "w", encoding="utf-8") as f:
         f.write(orig_keys)

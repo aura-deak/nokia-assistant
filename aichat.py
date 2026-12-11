@@ -25,6 +25,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
+import secure
 from aikeys import model_display, model_options, resolve_model, valid_label
 from db import DB_PATH, get_db
 from helpers import current_user, guest_key, is_privileged, login_required, msg_page, now_str
@@ -107,8 +108,49 @@ def _list_convs(db, user):
         "ORDER BY updated_at DESC LIMIT 30", (gk,)).fetchall()
 
 
-def _start_generation(cid):
-    t = threading.Thread(target=_generate, args=(cid,), daemon=True)
+def _passwd_a(user):
+    """用户设置隐私密码后存的是包裹密钥（passwd_ 开头），否则空串。"""
+    if not user:
+        return ""
+    row = get_db().execute("SELECT passwd_a FROM users WHERE id=?",
+                           (user["id"],)).fetchone()
+    return (row["passwd_a"] or "") if row else ""
+
+
+def _locked(user):
+    return bool(user) and secure.is_locked(_passwd_a(user), user["id"])
+
+
+def _chat_key(user):
+    """当前解锁中的加密密钥；未设隐私密码或游客返回 None（记录保持明文）。"""
+    if not user:
+        return None
+    if not _passwd_a(user):
+        return None
+    return secure.cached_key(user["id"])
+
+
+def _dec(key, value):
+    """读路径透明解密：非密文原样返回，密钥缺失时标注不可读。"""
+    if key is None or not secure.is_encrypted(value):
+        return value
+    out = secure.decrypt_text(key, value)
+    return out if out is not None else "[无法解密]"
+
+
+def _enc(key, value):
+    """写路径透明加密：未设置隐私密码时保持明文。"""
+    if key is None:
+        return value
+    return secure.encrypt_text(key, value)
+
+
+def _locked_page():
+    return render_template("ai/locked.html", next="/ai/")
+
+
+def _start_generation(cid, key=None):
+    t = threading.Thread(target=_generate, args=(cid, key), daemon=True)
     t.start()
 
 
@@ -129,8 +171,9 @@ def _build_agent(base_url, api_key, model_id, sys_prompt):
     return Agent(model=model, instructions=sys_prompt or None)
 
 
-def _generate(cid):
-    """后台线程：按消息上记录的模型标签跑 agent 循环，结束后一次性写回。"""
+def _generate(cid, key=None):
+    """后台线程：按消息上记录的模型标签跑 agent 循环，结束后一次性写回。
+    key 是发起时捕获的隐私密钥，生成期间即使缓存被驱逐也能读写记录。"""
     lock = _conv_lock(cid)
     with lock:
         con = sqlite3.connect(DB_PATH)
@@ -158,7 +201,7 @@ def _generate(cid):
                 消息以「生成失败: 」开头即视为失败，页面据此给出重试按钮。"""
                 text = "生成失败: " + text
                 con.execute("UPDATE messages SET status='done', content=? WHERE id=?",
-                            (text[:400], pending["id"]))
+                            (_enc(key, text[:400]), pending["id"]))
                 con.execute("UPDATE conversations SET updated_at=? WHERE id=?",
                             (now_str(), cid))
                 con.commit()
@@ -172,7 +215,7 @@ def _generate(cid):
                 "SELECT role, content FROM messages WHERE conv_id=? AND "
                 "(role='user' OR status='done') ORDER BY id DESC LIMIT ?",
                 (cid, CONTEXT_MESSAGES)).fetchall()
-            history = [{"role": r["role"], "content": r["content"]}
+            history = [{"role": r["role"], "content": _dec(key, r["content"])}
                        for r in reversed(rows)]
             sys_prompt = ""
             if settings_row is not None:
@@ -219,7 +262,7 @@ def _generate(cid):
                 if not content.strip():
                     return fail("接口未返回内容")
                 con.execute("UPDATE messages SET status='done', content=? WHERE id=?",
-                            (content, pending["id"]))
+                            (_enc(key, content), pending["id"]))
                 con.execute("UPDATE conversations SET updated_at=? WHERE id=?",
                             (now_str(), cid))
                 con.commit()
@@ -239,8 +282,13 @@ def _generate(cid):
 @bp.route("/")
 def index():
     user = current_user()
+    if _locked(user):
+        return _locked_page()
     db = get_db()
-    convs = _list_convs(db, user)
+    key = _chat_key(user)
+    convs = [dict(c) for c in _list_convs(db, user)]
+    for c in convs:
+        c["title"] = _dec(key, c["title"])
     opts, default_model = model_options(user, _personal_model(user),
                                         _pref_model(user))
     used_kb = quota_kb = 0
@@ -332,6 +380,9 @@ def _quota_block(user, extra_bytes):
 @bp.route("/new", methods=["POST"])
 def new_conv():
     user = current_user()
+    if _locked(user):
+        return redirect("/ai/")
+    key = _chat_key(user)
     content = (request.form.get("content") or "").strip()
     if not content:
         return msg_page("提示", ["请先输入要发送的内容"], back="/ai/")
@@ -342,7 +393,7 @@ def new_conv():
         return blocked
     model = _pick_model(user, _pref_model(user))
     db = get_db()
-    title = content[:20].replace("\n", " ")
+    title = _enc(key, content[:20].replace("\n", " "))
     if user:
         cur = db.execute("INSERT INTO conversations(user_id,guest_key,title,last_model,created_at,updated_at) "
                          "VALUES(?,?,?,?,?,?)", (user["id"], "", title, model, now_str(), now_str()))
@@ -351,25 +402,30 @@ def new_conv():
                          "VALUES(0,?,?,?,?,?)", (guest_key(), title, model, now_str(), now_str()))
     cid = cur.lastrowid
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at) VALUES(?,?,?,?,?,?)",
-               (cid, "user", content, model, "", now_str()))
+               (cid, "user", _enc(key, content), model, "", now_str()))
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at,started_at) "
                "VALUES(?,?,?,?,?,?,?)",
                (cid, "assistant", "", model, "pending", now_str(), time.time()))
     db.commit()
-    _start_generation(cid)
+    _start_generation(cid, key)
     return redirect("/ai/c/%d" % cid)
 
 
 @bp.route("/c/<int:cid>")
 def chat(cid):
     user = current_user()
+    if _locked(user):
+        return _locked_page()
     db = get_db()
-    conv = _own_conv(db, cid, user)
+    key = _chat_key(user)
+    conv = dict(_own_conv(db, cid, user))
+    conv["title"] = _dec(key, conv["title"])
     rows = db.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY id", (cid,)).fetchall()
     now_ts = time.time()
     msgs = []
     for row in rows:
         m = dict(row)
+        m["content"] = _dec(key, m["content"])
         # 老库里的 error 行按失败内容渲染（提供重试）；streaming 已废弃，
         # 视为已完成（旧数据最坏是显示当时已收到的部分内容）
         if m["status"] == "streaming":
@@ -404,6 +460,9 @@ def chat(cid):
 @bp.route("/c/<int:cid>/send", methods=["POST"])
 def send(cid):
     user = current_user()
+    if _locked(user):
+        return redirect("/ai/")
+    key = _chat_key(user)
     db = get_db()
     conv = _own_conv(db, cid, user)
     content = (request.form.get("content") or "").strip()
@@ -416,20 +475,23 @@ def send(cid):
         return blocked
     model = _pick_model(user, conv["last_model"] or "")
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at) VALUES(?,?,?,?,?,?)",
-               (cid, "user", content, model, "", now_str()))
+               (cid, "user", _enc(key, content), model, "", now_str()))
     db.execute("INSERT INTO messages(conv_id,role,content,model,status,created_at,started_at) "
                "VALUES(?,?,?,?,?,?,?)",
                (cid, "assistant", "", model, "pending", now_str(), time.time()))
     db.execute("UPDATE conversations SET last_model=?, updated_at=? WHERE id=?",
                (model, now_str(), cid))
     db.commit()
-    _start_generation(cid)
+    _start_generation(cid, key)
     return redirect("/ai/c/%d" % cid)
 
 
 @bp.route("/c/<int:cid>/retry", methods=["POST"])
 def retry(cid):
     user = current_user()
+    if _locked(user):
+        return redirect("/ai/")
+    key = _chat_key(user)
     db = get_db()
     _own_conv(db, cid, user)
     last = db.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 1",
@@ -437,9 +499,10 @@ def retry(cid):
     if last and last["role"] == "assistant":
         # 只重试失败/中断的消息：error 行、以「生成失败: 」开头的 done 行，
         # 或空内容的 done 行（老库残留）。成功的回复不提供重试。
+        last_content = _dec(key, last["content"] or "")
         failed = (last["status"] == "error"
-                  or ((last["content"] or "").startswith("生成失败: "))
-                  or (last["status"] == "done" and not (last["content"] or "").strip()))
+                  or last_content.startswith("生成失败: ")
+                  or (last["status"] == "done" and not last_content.strip()))
         if last["status"] != "pending" and failed:
             model = last["model"]
             db.execute("DELETE FROM messages WHERE id=?", (last["id"],))
@@ -447,13 +510,15 @@ def retry(cid):
                        "VALUES(?,?,?,?,?,?,?)",
                        (cid, "assistant", "", model, "pending", now_str(), time.time()))
             db.commit()
-            _start_generation(cid)
+            _start_generation(cid, key)
     return redirect("/ai/c/%d" % cid)
 
 
 @bp.route("/c/<int:cid>/delete", methods=["POST"])
 def delete(cid):
     user = current_user()
+    if _locked(user):
+        return redirect("/ai/")
     db = get_db()
     _own_conv(db, cid, user)
     db.execute("DELETE FROM messages WHERE conv_id=?", (cid,))

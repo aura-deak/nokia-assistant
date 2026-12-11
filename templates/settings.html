@@ -29,5 +29,37 @@
 <p><input type="submit" value="提交反馈"></p>
 </form>
 <hr>
+<p><b>隐私密码</b>（测试功能）<br>四位数字，用于加密 AI 聊天记录。忘记密码将无法恢复记录。</p>
+{% if not passwd_set %}
+<form method="post" action="/settings/passwd">
+<input type="hidden" name="do" value="set">
+<p>密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric">
+确认：<input type="password" name="passwd2" maxlength="4" size="4" inputmode="numeric"></p>
+<p><input type="submit" value="设置"></p>
+</form>
+{% else %}
+<p>状态：{% if pwd_locked %}已锁定{% else %}已解锁{% endif %}</p>
+{% if pwd_locked %}
+<form method="post" action="/settings/passwd">
+<input type="hidden" name="do" value="unlock"><input type="hidden" name="next" value="/settings">
+<p>密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>
+<p><input type="submit" value="解锁"></p>
+</form>
+{% else %}
+<form method="post" action="/settings/passwd">
+<input type="hidden" name="do" value="change">
+<p>旧密码：<input type="password" name="old" maxlength="4" size="4" inputmode="numeric"><br>
+新密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>
+<p><input type="submit" value="修改密码"></p>
+</form>
+{% endif %}
+<form method="post" action="/settings/passwd">
+<input type="hidden" name="do" value="clear">
+<p>解除加密需密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric">
+<b>解除后记录恢复明文。</b></p>
+<p><input type="submit" value="解除"></p>
+</form>
+{% endif %}
+<hr>
 <p>[<a href="/about">关于</a>]</p>
 {% endblock %}
