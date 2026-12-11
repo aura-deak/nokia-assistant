@@ -1,12 +1,21 @@
-"""设置页：账号信息与底栏功能显隐。"""
+"""设置页：账号信息、底栏显隐、偏好模型、意见反馈、
+隐私密码（测试功能）与数据备份 / 恢复 / 注销。"""
 
-from flask import Blueprint, redirect, render_template, request
+import io
+import json
+import os
+import secrets
+import sqlite3
+import zipfile
+
+from flask import (Blueprint, redirect, render_template, request, send_file)
 
 import secure
 from aikeys import model_options
-from db import get_db
+from db import NOVEL_DIR, get_db
 from feedback import CONTENT_CAP
-from helpers import NAV_FUNCS, current_user, login_required, msg_page, now_str
+from helpers import (NAV_FUNCS, current_user, login_required, logout_user,
+                     msg_page, now_str)
 
 bp = Blueprint("settings", __name__)
 
@@ -189,3 +198,222 @@ def feedback_submit():
                (user["username"], content, now_str()))
     db.commit()
     return msg_page("反馈已提交", ["感谢反馈，管理员会尽快查看。"], back="/settings")
+
+
+def _rows(db, sql, args=()):
+    return [dict(r) for r in db.execute(sql, args).fetchall()]
+
+
+def _wipe_account(db, uid):
+    """删除某账号的全部业务数据（含小说文件），不提交。"""
+    for r in db.execute("SELECT id FROM novels WHERE owner_id=?", (uid,)).fetchall():
+        try:
+            os.remove(os.path.join(NOVEL_DIR, "%d.txt" % r["id"]))
+        except OSError:
+            pass
+    db.execute("DELETE FROM messages WHERE conv_id IN "
+               "(SELECT id FROM conversations WHERE user_id=?)", (uid,))
+    for table, col in (("conversations", "user_id"), ("novels", "owner_id"),
+                       ("reading_progress", "user_id"), ("rss_feeds", "user_id"),
+                       ("quick_links", "user_id"), ("weather_places", "user_id"),
+                       ("nav_prefs", "user_id"), ("ai_settings", "user_id")):
+        db.execute("DELETE FROM %s WHERE %s=?" % (table, col), (uid,))
+
+
+@bp.route("/settings/backup")
+@login_required
+def backup():
+    """下载账号数据 ZIP（小说原文 + JSON 元数据）。设了隐私密码需先验密。"""
+    user = current_user()
+    db = get_db()
+    uid = user["id"]
+    token = _passwd_of(db, uid)
+    if token:
+        pw = (request.args.get("passwd") or "").strip()
+        if secure.unwrap_key(token, pw) is None:
+            return msg_page("下载失败", ["隐私密码不正确。"], back="/settings")
+    data = {
+        "version": 1,
+        "conversations": _rows(db, "SELECT * FROM conversations WHERE user_id=?", (uid,)),
+        "messages": _rows(db, "SELECT m.* FROM messages m JOIN conversations c "
+                              "ON c.id=m.conv_id WHERE c.user_id=?", (uid,)),
+        "novels": _rows(db, "SELECT * FROM novels WHERE owner_id=?", (uid,)),
+        "reading_progress": _rows(
+            db, "SELECT * FROM reading_progress WHERE user_id=?", (uid,)),
+        "rss_feeds": _rows(db, "SELECT * FROM rss_feeds WHERE user_id=?", (uid,)),
+        "quick_links": _rows(db, "SELECT * FROM quick_links WHERE user_id=?", (uid,)),
+        "weather_places": _rows(db, "SELECT * FROM weather_places WHERE user_id=?",
+                                (uid,)),
+        "nav_prefs": _rows(db, "SELECT * FROM nav_prefs WHERE user_id=?", (uid,)),
+        "ai_settings": _rows(
+            db, "SELECT base_url, model, system_prompt, temperature, pref_model "
+                "FROM ai_settings WHERE user_id=?", (uid,)),
+        "passwd_a": token,
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("data.json", json.dumps(data, ensure_ascii=False))
+        for n in data["novels"]:
+            path = os.path.join(NOVEL_DIR, "%d.txt" % n["id"])
+            try:
+                with open(path, "rb") as f:
+                    zf.writestr("novels/%d.txt" % n["id"], f.read())
+            except OSError:
+                pass
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name="nokia-backup.zip")
+
+
+@bp.route("/settings/restore", methods=["POST"])
+@login_required
+def restore():
+    """上传 ZIP 整账号覆盖：先校验密码与文件，再替换全部数据。"""
+    user = current_user()
+    db = get_db()
+    uid = user["id"]
+    token = _passwd_of(db, uid)
+    if token and secure.unwrap_key(
+            token, (request.form.get("passwd") or "").strip()) is None:
+        return msg_page("恢复失败", ["隐私密码不正确。"], back="/settings")
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return msg_page("恢复失败", ["请选择备份 ZIP 文件。"], back="/settings")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(f.read()))
+        if sum(i.file_size for i in zf.infolist()) > 32 * 1024 * 1024:
+            raise ValueError("too large")
+        data = json.loads(zf.read("data.json").decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("bad data")
+    except Exception:
+        return msg_page("恢复失败", ["备份文件格式不正确或过大。"], back="/settings")
+
+    def pick(name):
+        rows = data.get(name) or []
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+    created = []
+    try:
+        _wipe_account(db, uid)
+        novel_map = {}
+        for n in pick("novels"):
+            old = n.get("id")
+            code = str(n.get("code") or "")
+            if not code:
+                continue
+            args = (uid, code, str(n.get("title") or "未命名")[:60],
+                    int(n.get("size") or 0), int(n.get("char_count") or 0),
+                    str(n.get("chapters") or "[]"), int(n.get("views") or 0),
+                    str(n.get("created_at") or now_str()))
+            insert = ("INSERT INTO novels(owner_id,code,title,size,char_count,"
+                      "chapters,views,created_at) VALUES(?,?,?,?,?,?,?,?)")
+            try:
+                cur = db.execute(insert, args)
+            except sqlite3.IntegrityError:          # 共享链接码撞车时换一个
+                args = (args[0], secrets.token_hex(6)) + args[2:]
+                cur = db.execute(insert, args)
+            nid = cur.lastrowid
+            novel_map[old] = nid
+            path = os.path.join(NOVEL_DIR, "%d.txt" % nid)
+            try:
+                content = zf.read("novels/%d.txt" % old)
+            except KeyError:
+                content = b""
+            with open(path, "wb") as out:
+                out.write(content)
+            created.append(path)
+
+        conv_map = {}
+        for c in pick("conversations"):
+            cur = db.execute(
+                "INSERT INTO conversations(user_id,guest_key,title,last_model,"
+                "created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                (uid, "", str(c.get("title") or "新会话"),
+                 str(c.get("last_model") or ""),
+                 str(c.get("created_at") or now_str()),
+                 str(c.get("updated_at") or now_str())))
+            conv_map[c.get("id")] = cur.lastrowid
+
+        for m in pick("messages"):
+            cid = conv_map.get(m.get("conv_id"))
+            if cid is None:
+                continue
+            db.execute("INSERT INTO messages(conv_id,role,content,model,status,"
+                       "started_at,created_at) VALUES(?,?,?,?,?,?,?)",
+                       (cid, str(m.get("role") or "user")[:16],
+                        str(m.get("content") or ""), str(m.get("model") or "")[:64],
+                        str(m.get("status") or ""), float(m.get("started_at") or 0),
+                        str(m.get("created_at") or now_str())))
+
+        for p in pick("reading_progress"):
+            nid = novel_map.get(p.get("novel_id"))
+            if nid is None:
+                continue
+            db.execute("INSERT OR REPLACE INTO reading_progress"
+                       "(user_id,novel_id,ci,page,updated_at) VALUES(?,?,?,?,?)",
+                       (uid, nid, int(p.get("ci") or 0), int(p.get("page") or 1),
+                        str(p.get("updated_at") or now_str())))
+
+        for r in pick("rss_feeds"):
+            db.execute("INSERT INTO rss_feeds(user_id,title,url,created_at) "
+                       "VALUES(?,?,?,?)",
+                       (uid, str(r.get("title") or ""), str(r.get("url") or ""),
+                        str(r.get("created_at") or now_str())))
+        for r in pick("quick_links"):
+            db.execute("INSERT INTO quick_links(user_id,name,url,created_at) "
+                       "VALUES(?,?,?,?)",
+                       (uid, str(r.get("name") or ""), str(r.get("url") or ""),
+                        str(r.get("created_at") or now_str())))
+        for r in pick("weather_places"):
+            db.execute("INSERT INTO weather_places(user_id,name,lat,lon,region,"
+                       "created_at) VALUES(?,?,?,?,?,?)",
+                       (uid, str(r.get("name") or ""), str(r.get("lat") or ""),
+                        str(r.get("lon") or ""), str(r.get("region") or ""),
+                        str(r.get("created_at") or now_str())))
+
+        nav = pick("nav_prefs")
+        if nav:
+            db.execute("INSERT OR REPLACE INTO nav_prefs(user_id,hidden) VALUES(?,?)",
+                       (uid, str(nav[0].get("hidden") or "")))
+        ai = pick("ai_settings")
+        if ai:
+            a = ai[0]
+            db.execute("INSERT INTO ai_settings(user_id,base_url,model,system_prompt,"
+                       "temperature,pref_model) VALUES(?,?,?,?,?,?)",
+                       (uid, str(a.get("base_url") or ""), str(a.get("model") or ""),
+                        str(a.get("system_prompt") or "")[:500],
+                        str(a.get("temperature") or "0.7"),
+                        str(a.get("pref_model") or "")))
+        pa = data.get("passwd_a") or ""
+        if not isinstance(pa, str) or (pa and not secure.is_encrypted(pa)):
+            pa = ""
+        db.execute("UPDATE users SET passwd_a=? WHERE id=?", (pa, uid))
+        db.commit()
+    except Exception:
+        db.rollback()
+        for path in created:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return msg_page("恢复失败", ["备份内容有误，请检查文件后重试。"], back="/settings")
+    secure.forget_key(uid)
+    return msg_page("数据已恢复", ["账号数据已按备份覆盖。"], back="/settings")
+
+
+@bp.route("/settings/delete", methods=["POST"])
+@login_required
+def delete_account():
+    """注销：确认用户名后删除账号与全部数据。"""
+    user = current_user()
+    if (request.form.get("confirm") or "").strip() != user["username"]:
+        return msg_page("注销失败", ["请输入当前用户名确认。"], back="/settings")
+    db = get_db()
+    uid = user["id"]
+    _wipe_account(db, uid)
+    db.execute("DELETE FROM users WHERE id=?", (uid,))
+    db.commit()
+    secure.forget_key(uid)
+    logout_user()
+    return msg_page("账号已注销", ["账号与全部数据已删除。"], back="/")

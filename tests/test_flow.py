@@ -644,6 +644,121 @@ finally:
 check("AI密钥与配置已还原", open(KEYS_PATH, encoding="utf-8").read() == orig_keys
       and open(CFG_PATH, encoding="utf-8").read() == orig_cfg, "")
 
+# ---- 4c. 数据备份 / 恢复 / 注销 ----
+import io as _io
+import sqlite3 as _sql2
+import zipfile as _zip
+
+BUSER = "备份用户" + SUFFIX
+bu = requests.Session()
+bu.get(BASE + "/captcha.png")
+bu.post(BASE + "/register", data={"username": BUSER, "password": "pass1234",
+                                  "captcha": CAPTCHA_FIXED}, allow_redirects=False)
+bu.post(BASE + "/novel/upload",
+        files={"novel_file": ("b.txt", "第1章 开端\n备份正文。\n".encode("utf-8"),
+                              "text/plain")},
+        data={"title": "备份小说"})
+bu.post(BASE + "/ai/settings",
+        data={"base_url": "http://127.0.0.1:5801/v1", "api_key": "secret-key",
+              "model": "mock-a", "system_prompt": "", "temperature": "0.7"})
+bu.post(BASE + "/ai/new", data={"content": "备份会话"}, allow_redirects=False)
+time.sleep(0.5)
+r = bu.get(BASE + "/settings")
+check("设置页有备份与注销区",
+      "数据备份" in r.text and "下载备份" in r.text and "注销账号" in r.text, r.text[:500])
+
+# 未设隐私密码：直接下载
+r = bu.get(BASE + "/settings/backup")
+check("无密码可直接下载备份",
+      r.status_code == 200 and r.content[:2] == b"PK"
+      and "attachment" in r.headers.get("Content-Disposition", ""),
+      r.headers.get("Content-Type"))
+backup_zip = r.content
+_z = _zip.ZipFile(_io.BytesIO(backup_zip))
+_names = _z.namelist()
+_dj = json.loads(_z.read("data.json").decode("utf-8"))
+check("备份含data.json与小说文件",
+      "data.json" in _names and any(n.startswith("novels/") for n in _names), str(_names))
+check("备份元数据完整",
+      len(_dj.get("novels") or []) == 1 and len(_dj.get("conversations") or []) == 1
+      and len(_dj.get("messages") or []) >= 2,
+      str({k: len(v) if isinstance(v, list) else v for k, v in _dj.items()})[:300])
+check("备份不含明文接口密钥",
+      "secret-key" not in _z.read("data.json").decode("utf-8")
+      and all("api_key" not in a for a in (_dj.get("ai_settings") or [])), "")
+
+# 改动数据后再恢复，验证整账号覆盖
+bu.post(BASE + "/novel/upload",
+        data={"title": "多余小说", "content": "第1章 多余\n内容。"})
+bu.post(BASE + "/ai/new", data={"content": "多余会话"}, allow_redirects=False)
+time.sleep(0.5)
+r = bu.post(BASE + "/settings/restore",
+            files={"file": ("backup.zip", backup_zip, "application/zip")},
+            allow_redirects=True)
+check("上传恢复成功", "数据已恢复" in r.text, r.text[:300])
+r = bu.get(BASE + "/novel")
+check("恢复后小说数量还原", "备份小说" in r.text and "多余小说" not in r.text, r.text[:400])
+r = bu.get(BASE + "/ai/")
+check("恢复后会话数量还原", "备份会话" in r.text and "多余会话" not in r.text, r.text[:400])
+
+# 设隐私密码：下载与恢复都要先验密
+bu.post(BASE + "/settings/passwd",
+        data={"do": "set", "passwd": "2468", "passwd2": "2468"}, allow_redirects=True)
+r = bu.get(BASE + "/settings/backup")
+check("设密后下载需密码", "下载失败" in r.text, r.text[:200])
+r = bu.get(BASE + "/settings/backup", params={"passwd": "0000"})
+check("错误隐私密码不能下载", "下载失败" in r.text, r.text[:200])
+r = bu.get(BASE + "/settings/backup", params={"passwd": "2468"})
+check("正确隐私密码可下载", r.status_code == 200 and r.content[:2] == b"PK", r.status_code)
+r = bu.post(BASE + "/settings/restore",
+            files={"file": ("backup.zip", backup_zip, "application/zip")},
+            data={"passwd": "0000"}, allow_redirects=True)
+check("错误隐私密码不能恢复", "恢复失败" in r.text, r.text[:200])
+
+# 注销：需用户名确认，删除后账号与数据全部消失
+_con = _sql2.connect(os.path.join(BASE_DIR, "data", "nokia.db"))
+uid_b = _con.execute("SELECT id FROM users WHERE username=?", (BUSER,)).fetchone()[0]
+conv_ids = [x[0] for x in _con.execute(
+    "SELECT id FROM conversations WHERE user_id=?", (uid_b,))]
+nov_ids = [x[0] for x in _con.execute(
+    "SELECT id FROM novels WHERE owner_id=?", (uid_b,))]
+_con.close()
+r = bu.post(BASE + "/settings/delete", data={"confirm": "错误的用户名"},
+            allow_redirects=True)
+check("注销需用户名确认", "注销失败" in r.text, r.text[:200])
+r = bu.post(BASE + "/settings/delete", data={"confirm": BUSER},
+            allow_redirects=True)
+check("注销成功", "账号已注销" in r.text, r.text[:300])
+_con = _sql2.connect(os.path.join(BASE_DIR, "data", "nokia.db"))
+try:
+    left = {
+        "users": _con.execute("SELECT COUNT(*) FROM users WHERE id=?",
+                              (uid_b,)).fetchone()[0],
+        "conversations": _con.execute("SELECT COUNT(*) FROM conversations WHERE user_id=?",
+                                      (uid_b,)).fetchone()[0],
+        "novels": _con.execute("SELECT COUNT(*) FROM novels WHERE owner_id=?",
+                               (uid_b,)).fetchone()[0],
+        "rss": _con.execute("SELECT COUNT(*) FROM rss_feeds WHERE user_id=?",
+                            (uid_b,)).fetchone()[0],
+    }
+    if conv_ids:
+        marks = ",".join(["?"] * len(conv_ids))
+        left["messages"] = _con.execute(
+            "SELECT COUNT(*) FROM messages WHERE conv_id IN (%s)" % marks,
+            conv_ids).fetchone()[0]
+    else:
+        left["messages"] = 0
+finally:
+    _con.close()
+check("注销后数据全部删除", all(v == 0 for v in left.values()), str(left))
+check("注销后小说文件删除",
+      not nov_ids or not os.path.exists(
+          os.path.join(BASE_DIR, "data", "novels", "%d.txt" % nov_ids[0])), "")
+bu.get(BASE + "/captcha.png")
+r = bu.post(BASE + "/login", data={"username": BUSER, "password": "pass1234",
+                                   "captcha": CAPTCHA_FIXED})
+check("注销后无法登录", "用户名或密码错误" in r.text, r.text[:200])
+
 # ---- 5. 云小说 ----
 # 未登录上传被拒
 r = requests.get(BASE + "/novel/upload", allow_redirects=False)

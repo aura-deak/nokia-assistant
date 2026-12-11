@@ -61,5 +61,24 @@
 </form>
 {% endif %}
 <hr>
+<p><b>数据备份</b><br>下载包含小说、AI 对话、RSS 等全部数据的 ZIP。</p>
+<form method="get" action="/settings/backup">
+{% if passwd_set %}<p>隐私密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>{% endif %}
+<p><input type="submit" value="下载备份"></p>
+</form>
+<hr>
+<p><b>恢复备份</b><br>上传将覆盖当前账号的全部数据。</p>
+<form method="post" action="/settings/restore" enctype="multipart/form-data">
+<p>备份 ZIP：<input type="file" name="file"></p>
+{% if passwd_set %}<p>隐私密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>{% endif %}
+<p><input type="submit" value="上传并覆盖"></p>
+</form>
+<hr>
+<p><b>注销账号</b><br>永久删除账号与全部数据，不可恢复。</p>
+<form method="post" action="/settings/delete">
+<p>输入用户名确认：<input type="text" name="confirm" size="12"></p>
+<p><input type="submit" value="注销并删除"></p>
+</form>
+<hr>
 <p>[<a href="/about">关于</a>]</p>
 {% endblock %}
