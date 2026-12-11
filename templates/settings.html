@@ -12,6 +12,17 @@
 <p><input type="submit" value="保存"></p>
 </form>
 <hr>
+<p><b>偏好 AI 模型</b><br>发起新会话时自动选中；选「不设置」则沿用上次所用模型。</p>
+<form method="post" action="/settings/pref_model">
+<p><select name="model">
+<option value="">不设置</option>
+{% for v, t in model_opts %}
+<option value="{{ v }}"{% if v == pref_model %} selected{% endif %}>{{ t }}</option>
+{% endfor %}
+</select></p>
+<p><input type="submit" value="保存"></p>
+</form>
+<hr>
 <p><b>意见反馈</b><br>遇到问题或有建议，写在这里发给管理员。每条最多 {{ cap }} 个字，纯文本，换行保留。</p>
 <form method="post" action="/settings/feedback">
 <p><textarea name="content" rows="4" cols="28"></textarea></p>

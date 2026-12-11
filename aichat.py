@@ -53,8 +53,19 @@ def _get_settings(db, uid):
     row = db.execute("SELECT * FROM ai_settings WHERE user_id=?", (uid,)).fetchone()
     if row is None:
         row = {"base_url": "", "api_key": "", "model": "",
-               "system_prompt": "", "temperature": "0.7"}
+               "system_prompt": "", "temperature": "0.7", "pref_model": ""}
     return row
+
+
+def _pref_model(user):
+    """设置页保存的偏好模型；发起新会话时优先选中。"""
+    if not user:
+        return ""
+    row = _get_settings(get_db(), user["id"])
+    try:
+        return (row["pref_model"] or "").strip()
+    except (KeyError, IndexError):
+        return ""
 
 
 def _personal_model(user):
@@ -230,7 +241,8 @@ def index():
     user = current_user()
     db = get_db()
     convs = _list_convs(db, user)
-    opts, default_model = model_options(user, _personal_model(user))
+    opts, default_model = model_options(user, _personal_model(user),
+                                        _pref_model(user))
     used_kb = quota_kb = 0
     if user:
         privileged, used, quota = quota_view(user, db)
@@ -328,7 +340,7 @@ def new_conv():
     blocked = _quota_block(user, len(content.encode("utf-8")))
     if blocked is not None:
         return blocked
-    model = _pick_model(user)
+    model = _pick_model(user, _pref_model(user))
     db = get_db()
     title = content[:20].replace("\n", " ")
     if user:

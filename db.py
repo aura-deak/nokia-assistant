@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS ai_settings (
     api_key TEXT DEFAULT '',
     model TEXT DEFAULT '',
     system_prompt TEXT DEFAULT '',
-    temperature TEXT DEFAULT '0.7'
+    temperature TEXT DEFAULT '0.7',
+    pref_model TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -185,3 +186,6 @@ def _migrate(con):
     ucols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
     if "last_seen_at" not in ucols:
         con.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT ''")
+    acols = [r[1] for r in con.execute("PRAGMA table_info(ai_settings)")]
+    if "pref_model" not in acols:
+        con.execute("ALTER TABLE ai_settings ADD COLUMN pref_model TEXT DEFAULT ''")

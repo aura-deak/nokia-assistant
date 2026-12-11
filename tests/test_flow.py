@@ -423,6 +423,22 @@ try:
     check("错误密钥测试失败", "HTTP 401" in r.text, r.text)
     check("登录用户默认选中个人接口", "我的接口·mock-a" in s.get(BASE + "/ai/").text, "")
 
+    # 偏好模型：保存后排在新会话列表首位并默认选中，发起新会话自动使用
+    r = s.post(BASE + "/settings/pref_model", data={"model": "free:mock-b"})
+    check("偏好模型保存成功", "偏好模型已保存" in r.text, r.text[:300])
+    r = s.get(BASE + "/ai/")
+    op = re.findall(r'<option value="([^"]+)"', r.text)
+    check("偏好模型排列表首位", op and op[0] == "free:mock-b", str(op))
+    check("偏好模型默认选中", 'value="free:mock-b" selected' in r.text, r.text[:300])
+    r = s.post(BASE + "/ai/new", data={"content": "偏好模型会话"}, allow_redirects=False)
+    purl = BASE + r.headers["Location"]
+    time.sleep(3)
+    r = s.get(purl)
+    check("新会话自动用偏好模型", "模型=mock-b" in r.text, r.text[:400])
+    s.post(BASE + "/settings/pref_model", data={"model": ""})
+    r = s.get(BASE + "/ai/")
+    check("清除偏好模型回落个人接口", 'value="personal" selected' in r.text, r.text[:300])
+
     r = s.post(BASE + "/ai/new", data={"content": "你好，第一条消息"}, allow_redirects=False)
     check("新会话创建", r.status_code == 302 and "/ai/c/" in r.headers.get("Location", ""))
     chat_url = BASE + r.headers["Location"]
@@ -436,6 +452,8 @@ try:
     check("多行转<br>", "第二行用于测试换行渲染。" in r.text and "<br>" in r.text, r.text)
     check("新会话默认用个人接口模型", "模型=mock-a" in r.text, r.text)
     check("显示所用模型标签", "模型: 我的接口" in r.text, r.text)
+    check("用户消息绿底", 'style="background-color:#99FF9E"' in r.text, r.text[:400])
+    check("AI消息蓝底", 'style="background-color:#99C7FF"' in r.text, r.text[:400])
     check("对话页面小(%sKB)" % size_kb(r.text), size_kb(r.text) < 10, "")
 
     # 上一轮指定的模型成为下一轮默认并置顶

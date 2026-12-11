@@ -10,16 +10,16 @@
 <h2>{{ conv.title }}</h2>
 {% for m in msgs %}
 {% if m.role == 'user' %}
-<p{% if m.id == last_user_mid %} id="m{{ m.id }}"{% endif %}><b>你:</b> {{ m.content|nl2br }}</p>
+<p style="background-color:#99FF9E"{% if m.id == last_user_mid %} id="m{{ m.id }}"{% endif %}><b>你:</b> {{ m.content|nl2br }}</p>
 {% elif m.status == 'pending' %}
-<p><b>AI:</b> （AI 正在生成，请稍候… {{ m.elapsed }}s）</p>
+<p style="background-color:#99C7FF"><b>AI:</b> （AI 正在生成，请稍候… {{ m.elapsed }}s）</p>
 {% elif m.failed %}
-<p><b>AI:</b> {{ m.content|nl2br }}</p>
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|nl2br }}</p>
 <form method="post" action="/ai/c/{{ conv.id }}/retry">
 <p><input type="submit" value="重试"></p>
 </form>
 {% else %}
-<p><b>AI:</b> {{ m.content|nl2br }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|nl2br }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
 {% endif %}
 {% endfor %}
 <hr>
