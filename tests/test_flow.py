@@ -1274,6 +1274,8 @@ try:
     check("关于页可访问", "关于" in r.text and "GPLv3" in r.text, r.text[:300])
     check("关于页GPLv3链GNU", "https://www.gnu.org/licenses/gpl-3.0.html" in r.text, r.text[:300])
     check("关于页显示版本", "版本" in r.text, r.text[:300])
+    check("关于页感谢StarryFRP",
+          'href="https://frp.starryfrp.com/"' in r.text, r.text[:300])
     check("关于页列依赖许可", "Flask" in r.text and ("MIT" in r.text or "BSD" in r.text), r.text[:300])
     check("关于页无CSS/JS", "<script" not in r.text and "<style" not in r.text, "")
     check("关于页小(<8KB)", size_kb(r.text) < 8, size_kb(r.text))
