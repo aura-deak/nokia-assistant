@@ -59,7 +59,11 @@ r = s.post(BASE + "/register", data={"username": "测试用户" + SUFFIX, "passw
            allow_redirects=False)
 check("注册重定向", r.status_code == 302, r.text)
 r = s.get(BASE + "/")
-check("主页显示登录用户", "测试用户" + SUFFIX in r.text, r.text)
+check("主页无顶栏与欢迎区", "用户:" not in r.text and "欢迎回来" not in r.text, r.text[:300])
+check("底栏两行导航",
+      ('[<a href="/">主页</a>] [<a href="/features">全部功能</a>] '
+       '[<a href="/settings">设置</a>]<br>') in r.text
+      and '[<a href="/ai/">AI</a>]' in r.text, r.text[-600:])
 
 r2 = requests.get(BASE + "/logout", cookies=dict(s.cookies), allow_redirects=False)
 r3 = requests.get(BASE + "/")
@@ -880,11 +884,18 @@ finally:
     _rssmod._CACHE.update(_rss0)
 
 # ---- 7. 页面全局检查 ----
-for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss"]:
+for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss", "/features"]:
     r = s.get(BASE + path)
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
+    check("页面 %s 无accesskey" % path, "accesskey" not in r.text, path)
     check("页面 %s 体积<%sKB" % (path, 8), size_kb(r.text) < 8, size_kb(r.text))
+
+# 全部功能页列出七个功能
+r = requests.get(BASE + "/features")
+check("全部功能页列七个功能",
+      all(k in r.text for k in ["浏览", "AI", "小说", "词典", "天气", "RSS", "游戏"]),
+      r.text[:400])
 
 # ---- 7b. 公告板：管理员可发布/删除，未登录只读 ----
 write_cfg(admin_users=[UNAME])
@@ -980,11 +991,11 @@ try:
     r = requests.get(BASE + "/admin/stats", allow_redirects=False)
     check("统计页游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
 
-    # 7c-2. 主页去掉功能入口节，反馈与关于入口移至欢迎区；关于页
+    # 7c-2. 主页去掉功能入口节与欢迎区；关于页
     r = s.get(BASE + "/")
-    check("主页无功能入口节", "功能入口" not in r.text and "accesskey=\"1\">网页辅助浏览" not in r.text, r.text[:300])
-    check("主页有反馈入口", "意见反馈" in r.text and 'href="/feedback"' in r.text, r.text[:300])
-    check("主页有关于入口", 'href="/about"' in r.text, r.text[:300])
+    check("主页无功能入口节", "功能入口" not in r.text and "accesskey" not in r.text, r.text[:300])
+    check("主页无欢迎区", "欢迎回来" not in r.text and 'href="/feedback"' not in r.text
+          and 'href="/about"' not in r.text, r.text[:300])
     r = requests.get(BASE + "/about")
     check("关于页可访问", "关于" in r.text and "GPLv3" in r.text, r.text[:300])
     check("关于页GPLv3链GNU", "https://www.gnu.org/licenses/gpl-3.0.html" in r.text, r.text[:300])

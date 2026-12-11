@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}全部功能 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>全部功能</h2>
+{% for slug, name, href, desc in items %}
+<p>[<a href="{{ href }}">{{ name }}</a>] {{ desc }}</p>
+{% endfor %}
+{% endblock %}

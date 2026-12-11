@@ -44,6 +44,17 @@ def guest_key():
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 
+# 底栏功能行与「全部功能」页共用：(slug, 名称, 地址)
+NAV_FUNCS = [
+    ("browse", "浏览", "/browse"),
+    ("ai", "AI", "/ai/"),
+    ("novel", "小说", "/novel"),
+    ("dict", "词典", "/dict"),
+    ("weather", "天气", "/weather"),
+    ("rss", "RSS", "/rss"),
+    ("game", "游戏", "/game"),
+]
+
 
 def load_privileged():
     """读取 config.json 的 privileged_users（用户名列表）。

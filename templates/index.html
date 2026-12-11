@@ -4,9 +4,6 @@
 {% if not user %}
 <p>未登录。公告板无需登录即可阅读，登录后解锁全部功能。</p>
 <p>[<a href="/login">登录</a>] [<a href="/register">注册</a>]</p>
-{% else %}
-<p>欢迎回来，{{ user.username }}。账号状态全站同步。</p>
-<p>[<a href="/feedback">意见反馈</a>] [<a href="/about">关于</a>]</p>
 {% endif %}
 <hr>
 <p><b>公告板</b>{% if page > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>

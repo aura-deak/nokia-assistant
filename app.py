@@ -8,7 +8,7 @@ import secrets
 from flask import Flask, render_template, request, session, redirect, url_for
 
 from db import init_db, get_db, close_db
-from helpers import current_user, is_admin, msg_page, register_filters
+from helpers import current_user, is_admin, msg_page, register_filters, NAV_FUNCS
 import auth
 import browse
 import aichat
@@ -20,6 +20,7 @@ import announce
 import feedback
 import game
 import about
+import features
 import ratelimit
 
 # 活跃度记录：每个用户最多 5 分钟落一次库，避免高频写
@@ -90,6 +91,7 @@ def create_app():
     app.register_blueprint(feedback.bp)
     app.register_blueprint(game.bp)
     app.register_blueprint(about.bp)
+    app.register_blueprint(features.bp)
 
     @app.route("/")
     def index():
@@ -136,7 +138,7 @@ def create_app():
 
     @app.context_processor
     def inject_user():
-        return {"g_user": current_user()}
+        return {"g_user": current_user(), "nav_funcs": NAV_FUNCS}
 
     @app.before_request
     def rate_limit_guard():
