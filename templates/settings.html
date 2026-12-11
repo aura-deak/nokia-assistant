@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}设置 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>设置</h2>
+<p><b>账号</b><br>用户：{{ user.username }} [<a href="/logout">退出</a>]</p>
+<hr>
+<p><b>底栏功能</b><br>取消勾选的功能不在底栏显示，仍可从「全部功能」进入。</p>
+<form method="post" action="/settings/nav">
+{% for slug, name, href, shown in items %}
+<p><label><input type="checkbox" name="show" value="{{ slug }}"{% if shown %} checked{% endif %}> {{ name }}</label></p>
+{% endfor %}
+<p><input type="submit" value="保存"></p>
+</form>
+<hr>
+<p>[<a href="/about">关于</a>]</p>
+{% endblock %}

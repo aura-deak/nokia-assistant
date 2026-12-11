@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS weather_places (
     region TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS nav_prefs (
+    user_id INTEGER PRIMARY KEY,
+    hidden TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -168,6 +172,10 @@ def _migrate(con):
         lon TEXT NOT NULL,
         region TEXT DEFAULT '',
         created_at TEXT NOT NULL
+    )""")
+    con.execute("""CREATE TABLE IF NOT EXISTS nav_prefs (
+        user_id INTEGER PRIMARY KEY,
+        hidden TEXT NOT NULL DEFAULT ''
     )""")
     cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]
     if "model" not in cols:

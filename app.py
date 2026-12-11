@@ -21,6 +21,7 @@ import feedback
 import game
 import about
 import features
+import settings
 import ratelimit
 
 # 活跃度记录：每个用户最多 5 分钟落一次库，避免高频写
@@ -92,6 +93,7 @@ def create_app():
     app.register_blueprint(game.bp)
     app.register_blueprint(about.bp)
     app.register_blueprint(features.bp)
+    app.register_blueprint(settings.bp)
 
     @app.route("/")
     def index():
@@ -138,7 +140,14 @@ def create_app():
 
     @app.context_processor
     def inject_user():
-        return {"g_user": current_user(), "nav_funcs": NAV_FUNCS}
+        user = current_user()
+        funcs = NAV_FUNCS
+        if user:
+            try:
+                funcs = settings.nav_visible(get_db(), user["id"])
+            except Exception:
+                funcs = NAV_FUNCS
+        return {"g_user": user, "nav_funcs": funcs}
 
     @app.before_request
     def rate_limit_guard():

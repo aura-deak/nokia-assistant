@@ -64,6 +64,11 @@ check("底栏两行导航",
       ('[<a href="/">主页</a>] [<a href="/features">全部功能</a>] '
        '[<a href="/settings">设置</a>]<br>') in r.text
       and '[<a href="/ai/">AI</a>]' in r.text, r.text[-600:])
+r = s.get(BASE + "/settings")
+check("设置页显示账号与退出", "测试用户" + SUFFIX in r.text and 'href="/logout"' in r.text,
+      r.text[:300])
+r = requests.get(BASE + "/settings", allow_redirects=False)
+check("设置页游客被重定向", r.status_code == 302 and "/login" in r.headers.get("Location", ""), "")
 
 r2 = requests.get(BASE + "/logout", cookies=dict(s.cookies), allow_redirects=False)
 r3 = requests.get(BASE + "/")
@@ -884,7 +889,8 @@ finally:
     _rssmod._CACHE.update(_rss0)
 
 # ---- 7. 页面全局检查 ----
-for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss", "/features"]:
+for path in ["/", "/browse", "/ai/", "/ai/settings", "/novel", "/rss", "/features",
+             "/settings"]:
     r = s.get(BASE + path)
     check("页面 %s 无CSS/JS" % path,
           "<script" not in r.text and "<style" not in r.text and "style=" not in r.text, path)
@@ -896,6 +902,25 @@ r = requests.get(BASE + "/features")
 check("全部功能页列七个功能",
       all(k in r.text for k in ["浏览", "AI", "小说", "词典", "天气", "RSS", "游戏"]),
       r.text[:400])
+
+# ---- 7a. 设置页：底栏功能显隐 ----
+r = s.post(BASE + "/settings/nav",
+           data={"show": ["browse", "ai", "novel"]}, allow_redirects=True)
+check("底栏显隐保存成功", "设置已保存" in r.text, r.text[:300])
+r = s.get(BASE + "/")
+check("隐藏功能不在底栏", 'href="/weather"' not in r.text and 'href="/rss"' not in r.text
+      and 'href="/game"' not in r.text, r.text[-500:])
+check("保留功能仍在底栏", 'href="/browse"' in r.text and 'href="/ai/"' in r.text
+      and 'href="/novel"' in r.text, r.text[-500:])
+r = s.get(BASE + "/features")
+check("全部功能页不受显隐影响",
+      'href="/weather"' in r.text and 'href="/game"' in r.text, r.text[:400])
+s.post(BASE + "/settings/nav",
+       data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game"]})
+r = s.get(BASE + "/")
+check("底栏功能已恢复", all(h in r.text for h in
+      ['href="/browse"', 'href="/ai/"', 'href="/novel"', 'href="/dict"',
+       'href="/weather"', 'href="/rss"', 'href="/game"']), r.text[-600:])
 
 # ---- 7b. 公告板：管理员可发布/删除，未登录只读 ----
 write_cfg(admin_users=[UNAME])
