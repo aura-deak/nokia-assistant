@@ -3,16 +3,17 @@
 {% block body %}
 <h2>设置</h2>
 <p><b>账号</b><br>用户：{{ user.username }} [<a href="/logout">退出</a>]</p>
-<hr>
-<p><b>底栏功能</b><br>取消勾选的功能不在底栏显示，仍可从「全部功能」进入。</p>
+<details><summary><b>底栏功能</b></summary>
+<p>取消勾选的功能不在底栏显示，仍可从「全部功能」进入。</p>
 <form method="post" action="/settings/nav">
 {% for slug, name, href, shown in items %}
 <p><label><input type="checkbox" name="show" value="{{ slug }}"{% if shown %} checked{% endif %}> {{ name }}</label></p>
 {% endfor %}
 <p><input type="submit" value="保存"></p>
 </form>
-<hr>
-<p><b>偏好 AI 模型</b><br>发起新会话时自动选中；选「不设置」则沿用上次所用模型。</p>
+</details>
+<details><summary><b>偏好 AI 模型</b></summary>
+<p>发起新会话时自动选中；选「不设置」则沿用上次所用模型。</p>
 <form method="post" action="/settings/pref_model">
 <p><select name="model">
 <option value="">不设置</option>
@@ -22,14 +23,16 @@
 </select></p>
 <p><input type="submit" value="保存"></p>
 </form>
-<hr>
-<p><b>意见反馈</b><br>遇到问题或有建议，写在这里发给管理员。每条最多 {{ cap }} 个字，纯文本，换行保留。</p>
+</details>
+<details><summary><b>意见反馈</b></summary>
+<p>遇到问题或有建议，写在这里发给管理员。每条最多 {{ cap }} 个字，纯文本，换行保留。</p>
 <form method="post" action="/settings/feedback">
 <p><textarea name="content" rows="4" cols="28"></textarea></p>
 <p><input type="submit" value="提交反馈"></p>
 </form>
-<hr>
-<p><b>隐私密码</b>（测试功能）<br>四位数字，用于加密 AI 聊天记录。忘记密码将无法恢复记录。</p>
+</details>
+<details><summary><b>隐私密码</b>（测试功能）</summary>
+<p>四位数字，用于加密 AI 聊天记录。忘记密码将无法恢复记录。</p>
 {% if not passwd_set %}
 <form method="post" action="/settings/passwd">
 <input type="hidden" name="do" value="set">
@@ -60,25 +63,28 @@
 <p><input type="submit" value="解除"></p>
 </form>
 {% endif %}
-<hr>
-<p><b>数据备份</b><br>下载包含小说、AI 对话、RSS 等全部数据的 ZIP。</p>
+</details>
+<details><summary><b>数据备份</b></summary>
+<p>下载包含小说、AI 对话、RSS 等全部数据的 ZIP。</p>
 <form method="get" action="/settings/backup">
 {% if passwd_set %}<p>隐私密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>{% endif %}
 <p><input type="submit" value="下载备份"></p>
 </form>
-<hr>
-<p><b>恢复备份</b><br>上传将覆盖当前账号的全部数据。</p>
+</details>
+<details><summary><b>恢复备份</b></summary>
+<p>上传将覆盖当前账号的全部数据。</p>
 <form method="post" action="/settings/restore" enctype="multipart/form-data">
 <p>备份 ZIP：<input type="file" name="file"></p>
 {% if passwd_set %}<p>隐私密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>{% endif %}
 <p><input type="submit" value="上传并覆盖"></p>
 </form>
-<hr>
-<p><b>注销账号</b><br>永久删除账号与全部数据，不可恢复。</p>
+</details>
+<details><summary><b>注销账号</b></summary>
+<p>永久删除账号与全部数据，不可恢复。</p>
 <form method="post" action="/settings/delete">
 <p>输入用户名确认：<input type="text" name="confirm" size="12"></p>
 <p><input type="submit" value="注销并删除"></p>
 </form>
-<hr>
+</details>
 <p>[<a href="/about">关于</a>]</p>
 {% endblock %}

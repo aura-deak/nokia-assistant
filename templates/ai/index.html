@@ -30,7 +30,7 @@
 <p>服务器未配置可用模型，请联系管理员。</p>
 {% endif %}
 <hr>
-<p><b>历史会话</b></p>
+<details><summary><b>历史会话</b></summary>
 {% if convs %}
 {% for c in convs %}
 <p>[<a href="/ai/c/{{ c.id }}">{{ c.title }}</a>]<br>{{ c.updated_at }}</p>
@@ -38,4 +38,5 @@
 {% else %}
 <p>还没有会话。发送第一条消息即可创建。</p>
 {% endif %}
+</details>
 {% endblock %}

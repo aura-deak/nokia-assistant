@@ -18,8 +18,12 @@
 <form method="post" action="/ai/c/{{ conv.id }}/retry">
 <p><input type="submit" value="重试"></p>
 </form>
-{% else %}
+{% elif m.id == latest_mid %}
 <p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|md }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
+{% else %}
+<details><summary><b>AI</b> [模型: {{ m.model|aidisplay }}]</summary>
+<p style="background-color:#99C7FF">{{ m.content|md }}</p>
+</details>
 {% endif %}
 {% endfor %}
 <hr>
