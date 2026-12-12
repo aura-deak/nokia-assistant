@@ -8,7 +8,22 @@
 {% else %}| 状态: 已完成{% endif %}</p>
 {% if not user %}<p>游客模式 [<a href="/login">登录</a>]</p>{% endif %}
 <h2>{{ conv.title }}</h2>
-{% for m in msgs %}
+{% if recent_start > 0 %}
+<details><summary><b>历史对话</b></summary>
+{% for m in msgs[:recent_start] %}
+{% if m.role == 'user' %}
+<p style="background-color:#99FF9E"><b>你:</b> {{ m.content|nl2br }}</p>
+{% elif m.status == 'pending' %}
+<p style="background-color:#99C7FF"><b>AI:</b> （AI 正在生成，请稍候… {{ m.elapsed }}s）</p>
+{% elif m.failed %}
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|nl2br }}</p>
+{% else %}
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|md }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
+{% endif %}
+{% endfor %}
+</details>
+{% endif %}
+{% for m in msgs[recent_start:] %}
 {% if m.role == 'user' %}
 <p style="background-color:#99FF9E"{% if m.id == last_user_mid %} id="m{{ m.id }}"{% endif %}><b>你:</b> {{ m.content|nl2br }}</p>
 {% elif m.status == 'pending' %}
@@ -18,12 +33,8 @@
 <form method="post" action="/ai/c/{{ conv.id }}/retry">
 <p><input type="submit" value="重试"></p>
 </form>
-{% elif m.id == latest_mid %}
-<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|md }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
 {% else %}
-<details><summary><b>AI</b> [模型: {{ m.model|aidisplay }}]</summary>
-<p style="background-color:#99C7FF">{{ m.content|md }}</p>
-</details>
+<p style="background-color:#99C7FF"><b>AI:</b> {{ m.content|md }}<br><small>[模型: {{ m.model|aidisplay }}]</small></p>
 {% endif %}
 {% endfor %}
 <hr>

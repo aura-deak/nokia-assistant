@@ -76,7 +76,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 数据备份：`GET /settings/backup` 下载 ZIP（`data.json` 元数据 + `novels/<id>.txt`，不含明文接口密钥，含 `passwd_a`；设了隐私密码先验密），`POST /settings/restore` 上传 ZIP 整账号覆盖（校验大小与结构、id 重映射），`POST /settings/delete` 输入用户名确认后注销并删除全部数据与小说文件。
 - 关于页 `/about`：版本号读 `.version` 文件（部署时写 tag 名，本地无此文件显示 dev）、GPLv3 链接跳 GNU 官网原文、第三方依赖许可证从根目录 `LICENSES` 现场拼（`about.py` 每次请求重读，改文件免重启），并感谢 StarryFRP。`LICENSES` 由 `tools/gen_licenses.py` 从 venv 包元数据生成，依赖变更后重跑并提交。
 - 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。
-- 折叠交互用纯 HTML `<details>/<summary>`：设置页全部区块、AI 首页历史会话列表、聊天页历史 AI 回复（最新一条完成态回复保持展开）均默认收起；pending/失败回复与用户消息不折叠。
+- 折叠交互用纯 HTML `<details>/<summary>`：设置页全部区块、AI 首页历史会话列表默认收起；聊天页把最后一轮问答之前的全部历史消息收进一个「历史对话」折叠块，最后一轮保持展开。
 
 ## 介绍视频
 

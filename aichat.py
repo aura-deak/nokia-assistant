@@ -448,18 +448,19 @@ def chat(cid):
             break
     # 最后一条用户消息的位置：聊天页顶部提供锚点直达，长对话不用翻半天
     last_user_mid = 0
-    latest_mid = 0
     for m in msgs:
         if m["role"] == "user":
             last_user_mid = m["id"]
-        if (m["role"] == "assistant" and not m["failed"]
-                and m["status"] != "pending"):
-            latest_mid = m["id"]
+    # 最后一轮问答（用户提问起）之前的全部消息收进「历史对话」折叠块
+    recent_start = 0
+    for i, m in enumerate(msgs):
+        if m["role"] == "user":
+            recent_start = i
     return render_template("ai/chat.html", conv=conv, msgs=msgs,
                            opts=opts, default_model=default_model,
                            auto_refresh=auto_refresh, gen_state=gen_state,
                            last_user_mid=last_user_mid,
-                           latest_mid=latest_mid)
+                           recent_start=recent_start)
 
 
 @bp.route("/c/<int:cid>/send", methods=["POST"])
