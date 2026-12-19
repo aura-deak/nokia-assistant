@@ -13,5 +13,9 @@
     "ssrf_proxy": true,
     "ssrf_fake_ip": true
   },
-  "searxng_url": "http://127.0.0.1:8888"
+  "searxng_url": "http://127.0.0.1:8888",
+  "deploy": {
+    "server_name": "official",
+    "extra_html": "<p>特别感谢 <a href=\"https://frp.starryfrp.com/\">StarryFRP</a>。</p>"
+  }
 }
