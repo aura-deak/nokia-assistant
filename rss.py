@@ -144,7 +144,7 @@ def _load_feed(fid):
     return row
 
 
-@bp.route("/")
+@bp.route("/", strict_slashes=False)
 @login_required
 def index():
     uid = current_user()["id"]

@@ -150,7 +150,7 @@ def _parse_place(p):
             "region": "|".join(parts[3:]).strip()[:80]}
 
 
-@bp.route("/")
+@bp.route("/", strict_slashes=False)
 @login_required
 def weather():
     uid = current_user()["id"]

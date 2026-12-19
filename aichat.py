@@ -279,7 +279,7 @@ def _generate(cid, key=None):
             con.close()
 
 
-@bp.route("/")
+@bp.route("/", strict_slashes=False)
 def index():
     user = current_user()
     if _locked(user):
