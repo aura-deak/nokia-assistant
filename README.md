@@ -129,7 +129,11 @@ PORT=8080 ./run.sh  # 换端口
   "admin_users": ["Bob"],
   "rate_limit": {"ip_per_minute": 120, "user_per_minute": 60},
   "captcha_fixed": "",
-  "api_keys": {"announce": "长随机串", "feedback": "另一条长随机串"}
+  "api_keys": {"announce": "长随机串", "feedback": "另一条长随机串"},
+  "deploy": {
+    "server_name": "official",
+    "extra_html": "<p>感谢 <a href=\"https://example.com/\">某某</a>。</p>"
+  }
 }
 ```
 
@@ -138,6 +142,7 @@ PORT=8080 ./run.sh  # 换端口
 - `rate_limit`：限流额度，缺哪项就用默认值。
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
 - `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告、`feedback` 供 `GET/DELETE /api/feedback` 拉取与删除反馈（GitHub Actions 用），不配即对应 API 一律 401。
+- `deploy`：部署信息，显示在关于页的「部署信息」节，每次请求热读。`server_name` 为服务器名称（如 `official`）；`extra_html` 为拓展信息，按 HTML 原样输出（配置为本地可信内容），可放致谢、部署说明等。
 
 `data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表；`magpie` 是一组同样的字段。文件权限建议 600。
 
@@ -150,7 +155,7 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tests/test_flow.py       # 端到端测试
 ```
 
-测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、偏好模型、服务端 Markdown 渲染、隐私密码的加密/锁定/驱逐/修改/解除、ZIP 备份下载与覆盖恢复、注销删号、小说上传与章节分页、阅读进度、共享配额限制、公告摘要与列表页、意见反馈、用户统计页、SearXNG 搜索、天气、RSS 订阅与分页、关于页，以及每个页面无 CSS/JS 且小于 8KB。
+测试会临时改写 `config.json`（固定验证码、放开限流），跑完还原。测试只验证后端（状态码、重定向、响应头、数据库与文件副作用、后端函数与 API JSON），不写页面元素、文案、样式或页面体积等前端断言。覆盖注册登录（含验证码异常路径）、代理清洗与分页、表单代理提交、ssrfguard 拦截、浏览策略开关、AI 三层模型与异步生成、偏好模型、Markdown 渲染、隐私密码的加密/锁定/驱逐/修改/解除、ZIP 备份下载与覆盖恢复、注销删号、小说上传与章节分页、阅读进度、共享配额限制、公告与发布 API、意见反馈与 API、用户统计与管理员判定、搜索路由、天气常用地点、RSS 订阅与解析、关于页后端数据。
 
 ## 依赖许可
 
@@ -160,7 +165,7 @@ PORT=8080 ./run.sh  # 换端口
 .venv/bin/python tools/gen_licenses.py
 ```
 
-关于页（`/about`）会现场读取它渲染列表，同时显示版本号（`.version` 文件，部署时写入 tag 名）和 GPLv3 原文链接。
+关于页（`/about`）会现场读取它渲染列表，同时显示版本号（`.version` 文件，部署时写入 tag 名）、GPLv3 原文链接和 `deploy` 部署信息。
 
 ## 已知限制
 
