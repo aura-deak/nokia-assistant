@@ -117,6 +117,17 @@ PORT=8080 ./run.sh  # 换端口
 
 手机浏览器打开 `http://<电脑IP>:8000/`。
 
+### 部署脚本
+
+```sh
+python3 deploy.py
+```
+
+脚本只用 Python 标准库，启动先选中英文或中文，主菜单有两项：
+
+- **初始化**：检查并安装依赖（uv 优先、venv + pip 兜底）→ 交互生成 `config.json`（服务器名、限流、可选随机生成 `api_keys.announce`/`feedback`）和 `data/api_keys.json`（权限 600，可填模型密钥）→ 可选自动配置 SearXNG：询问本机是否已有 SearXNG 实例，有则询问部署端口并写入 `searxng_url`；没有则从源码克隆到 `~/searxng`（git clone + venv + pip install，清华镜像）、改写 `searx/settings.yml`（随机 `secret_key`、端口 8888、`formats` 加 `json`）、写入 `searxng.service` 用户服务并配置 `searxng_url` → 询问是否把用户名加入 `admin_users`（账号仍需在网页注册）→ 询问是否添加 systemd 用户服务。加服务时会询问 gunicorn 运行配置：监听地址、端口、worker 数（默认 1，多 worker 会提示进程内缓存/锁不一致风险）、线程数（默认 4，gthread）、超时秒数与日志文件，然后写入 `~/.config/systemd/user/nokia-assistant.service`（`ExecStart` 执行 `.venv/bin/gunicorn ... app:app`）并可选现在启用启动。
+- **编辑配置文件**：交互式修改 `config.json` 和 `data/api_keys.json`，按当前值类型校验输入（布尔、整数、列表、JSON 对象），密钥字段显示掩码，每次保存原子写回。
+
 ## 配置
 
 `config.json` 和 `data/api_keys.json` 都在 .gitignore 里，仓库只放了同名的 example 文件作格式参考。

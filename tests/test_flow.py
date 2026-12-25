@@ -321,6 +321,108 @@ check("RSS剥离HTML标签",
       _rssmod._strip_html("<p>你好<b>世界</b>&amp;&nbsp;朋友</p>")
       == "你好世界 & 朋友", _rssmod._strip_html("<p>你好<b>世界</b>&amp;&nbsp;朋友</p>"))
 
+# 部署脚本后端函数（临时目录，不碰真实配置）
+import tempfile as _tempfile
+import deploy as _deploy
+with _tempfile.TemporaryDirectory() as _td:
+    _cfg_p = os.path.join(_td, "config.json")
+    _keys_p = os.path.join(_td, "data", "api_keys.json")
+    _dc = _deploy.default_config()
+    check("部署默认配置字段完整",
+          isinstance(_dc.get("admin_users"), list)
+          and isinstance(_dc.get("api_keys"), dict)
+          and "browse" in _dc and "deploy" in _dc, sorted(_dc))
+    _deploy.create_config(_cfg_p)
+    check("部署创建config.json",
+          os.path.isfile(_cfg_p)
+          and isinstance(_deploy.load_json(_cfg_p), dict), "")
+    _deploy.create_api_keys(_keys_p)
+    check("部署创建api_keys.json权限600",
+          os.path.isfile(_keys_p)
+          and (os.stat(_keys_p).st_mode & 0o777) == 0o600
+          and "free_groups" in _deploy.load_json(_keys_p),
+          oct(os.stat(_keys_p).st_mode & 0o777))
+    _admins = _deploy.add_admin_users(_cfg_p, ["Alice", "Bob", "Alice"])
+    _cfg_after = _deploy.load_json(_cfg_p)
+    check("部署添加管理员去重并保留字段",
+          _admins == ["Alice", "Bob"]
+          and _cfg_after["admin_users"] == ["Alice", "Bob"]
+          and _cfg_after["deploy"]["server_name"]
+          == _dc["deploy"]["server_name"], _admins)
+    check("部署用户名解析校验",
+          _deploy.parse_usernames("alice, ， bob, x")
+          == (["alice", "bob"], ["x"]),
+          _deploy.parse_usernames("alice, ， bob, x"))
+    _guni = _deploy.default_gunicorn(_td)
+    _py = os.path.join(_td, ".venv", "bin", "python")
+    _unit_text = _deploy.render_service_unit(_td, _py, _guni)
+    check("部署gunicorn服务单元内容",
+          "gunicorn" in _unit_text and "app:app" in _unit_text
+          and "--worker-class gthread" in _unit_text
+          and "--workers 1" in _unit_text and "--threads 4" in _unit_text
+          and "--bind 0.0.0.0:8000" in _unit_text
+          and "--timeout 120" in _unit_text
+          and "--access-logfile" in _unit_text,
+          _unit_text[:200])
+    _ud = os.path.join(_td, "systemd")
+    _up = _deploy.install_systemd_unit(_td, _py, _guni, unit_dir=_ud,
+                                       run_systemctl=False)
+    check("部署写入systemd用户单元",
+          os.path.isfile(_up) and _up.endswith("nokia-assistant.service")
+          and os.path.dirname(_up) == _ud, _up)
+    _d = {"deploy": {"server_name": "old"},
+          "free_groups": [{"api_key": "x"}], "list": [1]}
+    _deploy.set_path(_d, "deploy.server_name", "new")
+    _deploy.set_path(_d, "free_groups.0.api_key", "k")
+    _deploy.set_path(_d, "list", [1, 2])
+    check("部署嵌套路径读写",
+          _deploy.get_path(_d, "deploy.server_name") == "new"
+          and _deploy.get_path(_d, "free_groups.0.api_key") == "k"
+          and _d["list"] == [1, 2], _d)
+    _sp = os.path.join(_td, "nested.json")
+    _deploy.save_json_atomic(_sp, _d)
+    check("部署原子保存配置回读", _deploy.load_json(_sp) == _d, _sp)
+    check("部署类型转换",
+          _deploy.coerce_value("y", False) is True
+          and _deploy.coerce_value("n", True) is False
+          and _deploy.coerce_value("42", 1) == 42
+          and _deploy.coerce_value("80,443", [80]) == [80, 443]
+          and _deploy.coerce_value("a, b", ["x"]) == ["a", "b"], "")
+    _bad = False
+    try:
+        _deploy.coerce_value("abc", 1)
+    except ValueError:
+        _bad = True
+    check("部署非法整数输入被拒绝", _bad, "")
+    # SearXNG 自动配置辅助函数
+    _sx_yml = os.path.join(_td, "settings.yml")
+    with open(_sx_yml, "w", encoding="utf-8") as _f:
+        _f.write('search:\n  formats:\n    - html\n'
+                 'server:\n  port: 8080\n'
+                 '  bind_address: "127.0.0.1"\n'
+                 '  secret_key: "old"\n')
+    _deploy.update_searxng_settings(_sx_yml, port=9999, secret="s3cret")
+    _sx_text = open(_sx_yml, encoding="utf-8").read()
+    check("部署更新SearXNG配置",
+          "port: 9999" in _sx_text and "    - json" in _sx_text
+          and 'secret_key: "s3cret"' in _sx_text, _sx_text)
+    _it = iter(["y", "y", "9000"])
+    _deploy.configure_searxng_flow(_cfg_p, input_fn=lambda p: next(_it, "0"),
+                                   run_systemctl=False)
+    check("部署SearXNG已有实例写端口",
+          _deploy.load_json(_cfg_p)["searxng_url"]
+          == "http://127.0.0.1:9000",
+          _deploy.load_json(_cfg_p).get("searxng_url"))
+    _deploy.set_searxng_url(_cfg_p, 8889)
+    check("部署写入searxng_url",
+          _deploy.load_json(_cfg_p)["searxng_url"]
+          == "http://127.0.0.1:8889", "")
+    _sx_unit = _deploy.render_searxng_unit(os.path.join(_td, "searxng"))
+    check("部署SearXNG服务单元内容",
+          "searx.webapp" in _sx_unit
+          and "SEARXNG_SETTINGS_PATH" in _sx_unit
+          and "searxng" in _sx_unit, _sx_unit[:150])
+
 # ---- 3. 网页代理（本地 mock 站 + 进程内 test_client）----
 import threading as _th
 from http.server import BaseHTTPRequestHandler, HTTPServer

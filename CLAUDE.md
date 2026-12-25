@@ -17,6 +17,7 @@
 
 ```
 app.py        入口：蓝图注册、限流中间件、错误页
+deploy.py     部署脚本：中英文可选，初始化（依赖/配置/管理员/systemd gunicorn 服务）与交互式配置编辑器
 auth.py       注册、登录、登出、验证码
 browse.py     网页抓取、清洗、分页、站内搜索（SearXNG）
 aichat.py     AI 对话（Pydantic AI）
@@ -78,7 +79,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 隐私密码（测试功能，`secure.py`）：四位数字，设置时生成随机密钥并用 PBKDF2-HMAC-SHA256（20 万轮）派生的子密钥包装后存 `users.passwd_a`（值以 `passwd_` 开头），再加密全部 AI 消息正文与会话标题；密钥缓存在内存，20 分钟无活动驱逐，锁定后 AI 页只显示解锁表单（POST `/settings/passwd` do=unlock）。支持修改（重包密钥）与解除（记录解密回明文），忘记密码无法恢复。
 - 数据备份：`GET /settings/backup` 下载 ZIP（`data.json` 元数据 + `novels/<id>.txt`，不含明文接口密钥，含 `passwd_a`；设了隐私密码先验密），`POST /settings/restore` 上传 ZIP 整账号覆盖（校验大小与结构、id 重映射），`POST /settings/delete` 输入用户名确认后注销并删除全部数据与小说文件。
 - 关于页 `/about`：版本号读 `.version` 文件（部署时写 tag 名，本地无此文件显示 dev）、GPLv3 链接跳 GNU 官网原文、第三方依赖许可证从根目录 `LICENSES` 现场拼（`about.py` 每次请求重读，改文件免重启）；另有「部署信息」节显示 `config.json` 的 `deploy.server_name` 与 `deploy.extra_html`（HTML 原样输出，热读），StarryFRP 致谢放在 `extra_html` 里。`LICENSES` 由 `tools/gen_licenses.py` 从 venv 包元数据生成，依赖变更后重跑并提交。
-- 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。
+- 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。部署脚本 `deploy.py` 仅用标准库，启动先选中文/English；初始化依次装依赖、交互生成 `config.json`（可随机生成 `api_keys`）和 `data/api_keys.json`（权限 600）、可选自动配置 SearXNG（问本机是否已有实例：有则问端口写 `searxng_url`；没有则克隆到 `~/searxng`、建 venv 装依赖、改 `searx/settings.yml` 的端口/随机 `secret_key`/`formats` 加 `json`、写 `searxng.service` 用户服务并写 `searxng_url`）、可选把用户名写入 `admin_users`、可选注册 systemd 用户服务（询问 gunicorn bind/端口/worker/线程/超时/日志后生成 `~/.config/systemd/user/nokia-assistant.service`，`ExecStart` 用 `.venv/bin/gunicorn ... app:app`，默认 1 worker + 4 线程 gthread）；另带 `config.json` 与 `data/api_keys.json` 的交互式编辑器。
 - 折叠交互用纯 HTML `<details>/<summary>`：设置页全部区块、AI 首页历史会话列表默认收起；聊天页把最后一轮问答之前的全部历史消息收进一个「历史对话」折叠块，最后一轮保持展开。
 
 ## 介绍视频

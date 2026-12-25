@@ -17,6 +17,7 @@ feedparser-sgmllib: PSF-2.0
 Flask: BSD-3-Clause
 genai-prices: MIT
 griffelib: ISC
+gunicorn: MIT
 h11: MIT
 httpcore2: BSD-3-Clause
 httpx2: BSD-3-Clause
