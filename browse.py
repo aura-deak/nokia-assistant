@@ -211,7 +211,8 @@ def _origin(url):
 
 
 def _is_self(url):
-    """判断目标是否指向本站自身，避免代理套娃。"""
+    """判断目标是否指向本站自身，避免代理套娃。
+    无请求上下文时（如 AI 生成线程）拿不到 Host，只走本机地址判断。"""
     p = urlparse(url)
     host = (p.hostname or "").lower()
     if not host:
@@ -349,7 +350,7 @@ def _http_get(url, **kw):
 
 
 def _fetch(url):
-    """抓取并限长。返回 (resp, error)。"""
+    """抓取并限长。返回 (resp, text, ctype)。"""
     r = _http_get(url, timeout=(10, 30), stream=True,
                   headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9"},
                   allow_redirects=True)

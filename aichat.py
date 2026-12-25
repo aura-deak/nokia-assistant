@@ -27,6 +27,7 @@ from pydantic_ai.settings import ModelSettings
 
 import secure
 from aikeys import model_display, model_options, resolve_model, valid_label
+from aitools import build_tools
 from db import DB_PATH, get_db
 from helpers import current_user, guest_key, is_privileged, login_required, msg_page, now_str
 from quota import quota_view
@@ -39,6 +40,18 @@ GEN_CONNECT_RETRIES = 1        # 连接失败时的接口层重试次数
 GUEST_TTL_DAYS = 7             # 游客会话保留天数
 _GEN_LOCKS = {}
 _GEN_LOCKS_GUARD = threading.Lock()
+
+# 基础提示词：回复要能在功能机的极简 Markdown 渲染器（mdrender.py）里正常显示。
+BASE_INSTRUCTIONS = (
+    "你运行在功能机浏览器上，页面只支持极简 Markdown"
+    "（标题、无序列表、粗体、斜体、行内代码、代码块、换行）。"
+    "不要使用 LaTeX / MathJax 公式（如 $...$、\\frac、\\sqrt）、表格、图片、"
+    "HTML 标签或其它不支持排版的格式；数学表达式请用纯文本写"
+    "（例如 a^2 + b^2 = c^2、sqrt(x)、x_1）。回答尽量简洁。"
+    "你可以使用系统提供的工具（天气、词典、翻译、站内搜索、网页浏览，"
+    "登录用户还有 RSS、书库、常用地点）。遇到实时信息、网页内容或用户"
+    "站内数据时应先调用工具再回答，不要声称自己不能联网或没有工具。"
+)
 
 
 def _conv_lock(cid):
@@ -163,12 +176,23 @@ def _api_base(base_url):
     return base
 
 
-def _build_agent(base_url, api_key, model_id, sys_prompt):
+def _instructions(custom):
+    """基础提示词 + 用户自定义提示词（可为空）。"""
+    custom = (custom or "").strip()
+    if custom:
+        return BASE_INSTRUCTIONS + "\n\n用户自定义要求：\n" + custom
+    return BASE_INSTRUCTIONS
+
+
+def _build_agent(base_url, api_key, model_id, sys_prompt, user_id=0):
     """按本次调用的接口地址/密钥/模型现造一个 Pydantic AI Agent。
-    模型分层（免费/特权/个人）在此汇合：resolve_model 的结果直接进参数。"""
+    模型分层（免费/特权/个人）在此汇合：resolve_model 的结果直接进参数。
+    工具按用户现挂（aitools.build_tools）：游客只有公共工具，
+    登录用户额外有书库/RSS/常用地点等账号数据工具。"""
     provider = OpenAIProvider(base_url=_api_base(base_url), api_key=api_key)
     model = OpenAIChatModel(model_id, provider=provider)
-    return Agent(model=model, instructions=sys_prompt or None)
+    return Agent(model=model, instructions=sys_prompt or None,
+                 tools=build_tools(user_id))
 
 
 def _generate(cid, key=None):
@@ -220,6 +244,7 @@ def _generate(cid, key=None):
             sys_prompt = ""
             if settings_row is not None:
                 sys_prompt = (settings_row["system_prompt"] or "").strip()
+            sys_prompt = _instructions(sys_prompt)
             if temp is None and settings_row is not None:
                 try:
                     temp = float(settings_row["temperature"])
@@ -252,7 +277,8 @@ def _generate(cid, key=None):
                                          max_retries=GEN_CONNECT_RETRIES)
                 if temp is not None:
                     settings["temperature"] = temp
-                agent = _build_agent(base_url, api_key, model_id, sys_prompt)
+                agent = _build_agent(base_url, api_key, model_id, sys_prompt,
+                                     conv["user_id"] or 0)
                 result = agent.run_sync(
                     prompt or "（空消息）", message_history=hist or None,
                     model_settings=settings)

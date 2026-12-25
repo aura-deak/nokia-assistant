@@ -27,6 +27,7 @@ weather.py    天气（Open-Meteo，wttr.in 降级，可存常用地名）
 rss.py        RSS 阅读器（feedparser，复用浏览防护）
 game.py       52 周奋斗（FightOrRest 重实现）
 aikeys.py     内置模型加载与分层
+aitools.py    AI 对话工具集（天气/词典/翻译/搜索/网页浏览/RSS/书库/常用地点）
 ratelimit.py  IP 与用户名限流
 announce.py   公告（主页摘要 + /announcements 列表 + 鉴权 API）
 feedback.py   意见反馈（设置页提交、管理员查看/删除 + 鉴权 API）
@@ -62,6 +63,8 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 浏览页内置搜索（`/browse/search`）走 SearXNG JSON API（`config.json` 的 `searxng_url`，5 秒热读），结果原地列在浏览页上、点开仍走代理；不再抓 wiby.me 结果页，独立的 `/search` 页面已移除。
 - 浏览页内置 10 个资讯站快捷入口（写死在 `browse.py` 的 `_DEFAULT_LINKS`）；用户自定义入口存 `quick_links` 表。
 - AI 生成走 Pydantic AI（`pydantic-ai-slim[openai]`）：后台线程跑 agent，结束后一次性写库；状态 `pending/done`，出错也落 done 并以「生成失败: 」开头标注（可重试），页面自动刷新。模型默认选 NVIDIA 组（免费组内排最前，个人接口优先于 NVIDIA）；会话记住上次所选模型（`conversations.last_model`），下一轮默认选中并置顶；设置页另有偏好模型（`ai_settings.pref_model`），发起新会话时优先选中。聊天页用户消息绿底 `#99FF9E`、AI 消息蓝底 `#99C7FF`，均以内联 `style` 属性实现（全站唯一 CSS 用法）；AI 回复经 `mdrender.py` 服务端渲染 Markdown（先整体 HTML 转义），用户消息保持纯文本 nl2br。
+- AI 基础提示词（`aichat.BASE_INSTRUCTIONS`）要求模型不用 LaTeX、表格、图片、HTML 等页面不支持排版的格式，数学表达式用纯文本；用户自定义 system_prompt 拼在其后。
+- AI 工具调用（`aitools.py`）：agent 现挂真实工具——天气（Open-Meteo，复用 `weather.py`）、词典/翻译（复用 `tools.py`）、站内搜索（SearXNG）、网页浏览（复用 `browse.py` 全套防护：ssrfguard/robots/套娃拦截）、以及登录用户的账号数据工具（我的 RSS 订阅及条目、我的书库、我的常用地点，直接 sqlite 查库不依赖请求上下文；游客只有公共工具）。工具失败统一抛 `ToolFailed`，错误信息回给模型自行调整，不炸整轮生成；网页/搜索结果限长（4000 字符）防上下文膨胀。注意：magpie 网关部分上游（如豆包）登录态过期会让个别模型间歇 401/504，属上游问题非本服务缺陷。
 - 小说快照：诺基亚浏览器快照格式，内置 `nokia_read_novel` 的逆向成果。
 - RSS 抓取与网页浏览共用 `_check_host`/`_http_get`/robots 防护；条目 HTML 全部剥离（实体反转义、汉字间空格合并），抓取结果缓存 10 分钟。
 - 账号容量 10MB 三功能共享（书库文件 + AI 消息/会话标题 + RSS 订阅名称与网址，按 UTF-8 字节数），全部实时计算无需回填，删除即释放；特权用户不限。统一口径在 `quota.py`。

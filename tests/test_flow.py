@@ -504,7 +504,8 @@ try:
         json.dump({
             "free_groups": [
                 {"name": "MockFree", "base_url": "http://127.0.0.1:5801/v1",
-                 "api_key": "test-key-123", "models": ["mock-a", "mock-b"]},
+                 "api_key": "test-key-123", "models": ["mock-a", "mock-b",
+                                                         "mock-t"]},
                 {"name": "NVIDIA NIM", "base_url": "http://127.0.0.1:5801/v1",
                  "api_key": "test-key-123", "models": ["nv-h"]}],
             "magpie": {"name": "MockLocal", "base_url": "http://127.0.0.1:5801/v1",
@@ -714,6 +715,74 @@ try:
     opts5, _ = model_options({"id": uid2, "username": u2name}, "", "")
     check("取消特权后无本地模型",
           not any(v.startswith("magpie:") for v, _l in opts5), "")
+
+    # ---- 4a. AI 工具调用循环（mock-t 模型先发 tool_calls 再收工具结果）----
+    # 后端断言：模型收到的第二轮请求里带 tool 角色消息，且最终回复落库
+    r = s.post(BASE + "/ai/new", data={"content": "查一下 hello",
+                                       "model": "free:mock-t"},
+               allow_redirects=False)
+    tcid = conv_id_of(r)
+    check("工具会话创建", r.status_code == 302 and tcid > 0,
+          r.headers.get("Location"))
+    wait_ai_done(tcid, timeout=15.0)
+    ta = last_assistant(tcid)
+    check("工具循环后端到端完成",
+          ta is not None and ta["status"] == "done"
+          and not (ta["content"] or "").startswith("生成失败"),
+          (ta["content"] or "")[:150] if ta else "")
+    check("工具结果回传模型",
+          ta is not None and "调用过工具" in (ta["content"] or ""),
+          (ta["content"] or "")[:150] if ta else "")
+    check("工具真实执行并回传结果",
+          ta is not None and "工具结果: " in (ta["content"] or "")
+          and "订阅" in (ta["content"] or ""),
+          (ta["content"] or "")[:200] if ta else "")
+
+    # aitools.build_tools：游客无账号数据工具，登录用户有
+    import aitools
+    guest_tools = {t.__name__ for t in aitools.build_tools(0)}
+    user_tools = {t.__name__ for t in aitools.build_tools(uid)}
+    check("游客工具集仅含公共工具",
+          guest_tools == {"weather", "dictionary", "translate",
+                          "web_search", "read_webpage"},
+          sorted(guest_tools))
+    check("登录用户工具集含账号数据工具",
+          {"my_feeds_t", "my_novels_t", "my_places_t",
+           "feed_items_t"} <= user_tools,
+          sorted(user_tools))
+    # 公共工具直接可调用（后端函数返回值）
+    from pydantic_ai.exceptions import ToolFailed
+    try:
+        aitools.dictionary("")
+        check("空参数工具抛ToolFailed", False, "未抛异常")
+    except ToolFailed:
+        check("空参数工具抛ToolFailed", True, "")
+    except Exception as e:
+        check("空参数工具抛ToolFailed", False, type(e).__name__)
+
+    # 基础提示词：禁止页面不支持的格式，自定义提示词拼在其后
+    import aichat
+    ins0 = aichat._instructions("")
+    check("基础提示词禁止不支持格式",
+          "LaTeX" in ins0 and "表格" in ins0, ins0[:80])
+    ins1 = aichat._instructions("只回答中文")
+    check("自定义提示词拼在基础提示词后",
+          ins1.startswith(aichat.BASE_INSTRUCTIONS)
+          and "只回答中文" in ins1, ins1[-60:])
+
+    # web_search 返回真实网址而非站内代理链接（后端函数返回值）
+    from urllib.parse import quote
+    orig_search = aitools._searxng_search
+    aitools._searxng_search = lambda q: [{
+        "title": "示例", "snip": "摘要",
+        "url": "/browse?url=" + quote("https://example.com/a?b=1", safe="")}]
+    try:
+        ws = aitools.web_search("示例")
+        check("工具搜索返回真实网址",
+              "https://example.com/a?b=1" in ws
+              and "/browse?url=" not in ws, ws)
+    finally:
+        aitools._searxng_search = orig_search
 
     # 内置模型密钥全部失效时落 done 错误信息
     with open(KEYS_PATH, "w", encoding="utf-8") as f:
