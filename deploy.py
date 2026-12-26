@@ -150,6 +150,22 @@ TEXT = {
         "config_exists": "config.json 已存在，保留现有配置（可用编辑器修改）。",
         "config_created": "已生成 config.json: {path}",
         "ask_add_config_key": "是否添加配置项「{label}」？",
+        "ask_browse_preset": "选择浏览策略预设（robots.txt）",
+        "browse_preset_loose": "宽松（不遵守 robots.txt，没有 robots.txt 视为允许）",
+        "browse_preset_strict": "严格（默认：遵守 robots.txt，没有 robots.txt 视为不允许）",
+        "ask_network_preset": "选择网络安全策略预设（SSRF/端口/代理）",
+        "network_preset_loose": "宽松（关闭 SSRF 防护，端口 80/443/8080，允许代理与 fake-ip）",
+        "network_preset_strict": "严格（默认：开启 SSRF 防护，端口 80/443/8080，允许代理与 fake-ip）",
+        "network_preset_strictest": "最严格（开启 SSRF 防护，仅允许 443，不走代理与 fake-ip）",
+        "ask_sync_role": "选择服务器角色",
+        "sync_role_standalone": "独立实例 standalone（不接入分发）",
+        "sync_role_root": "主服务器 root（维护列表、对外同步、受理申请）",
+        "sync_role_root_readonly": "只读根 root_readonly（对外同步、不受理申请）",
+        "sync_role_mirror_distributor": "镜像分发节点 mirror_distributor（上游同步并对外分发）",
+        "sync_role_mirror_consumer": "纯消费镜像 mirror_consumer（只从上游拉取）",
+        "ask_sync_url": "上游同步地址 sync_url",
+        "ask_local_urls": "本机公网地址列表 local_url（多个用逗号分隔，可留空）",
+        "invalid_choice": "无效选择，请重新输入。",
         "ask_server_name": "服务器名称 deploy.server_name",
         "ask_rate_ip": "每分钟 IP 限流次数",
         "ask_rate_user": "每分钟用户名限流次数",
@@ -233,6 +249,22 @@ TEXT = {
         "config_exists": "config.json exists; keeping current config (edit it later with the editor).",
         "config_created": "Created config.json: {path}",
         "ask_add_config_key": "Add config item \"{label}\"?",
+        "ask_browse_preset": "Choose browse policy preset (robots.txt)",
+        "browse_preset_loose": "Loose (ignore robots.txt; missing robots.txt allowed)",
+        "browse_preset_strict": "Strict (default: respect robots.txt; missing robots.txt denied)",
+        "ask_network_preset": "Choose network security preset (SSRF/ports/proxy)",
+        "network_preset_loose": "Loose (SSRF guard off, ports 80/443/8080, proxy and fake-ip allowed)",
+        "network_preset_strict": "Strict (default: SSRF guard on, ports 80/443/8080, proxy and fake-ip allowed)",
+        "network_preset_strictest": "Strictest (SSRF guard on, port 443 only, no proxy/fake-ip)",
+        "ask_sync_role": "Choose server role",
+        "sync_role_standalone": "Standalone (not in distribution)",
+        "sync_role_root": "Root / main server (maintain list, distribute, accept applications)",
+        "sync_role_root_readonly": "Read-only root (distribute, no applications)",
+        "sync_role_mirror_distributor": "Mirror distributor (sync upstream, re-distribute)",
+        "sync_role_mirror_consumer": "Mirror consumer (pull upstream only)",
+        "ask_sync_url": "Upstream sync URL sync_url",
+        "ask_local_urls": "Public local URLs local_url (comma separated, can be empty)",
+        "invalid_choice": "Invalid choice, try again.",
         "ask_server_name": "Server name deploy.server_name",
         "ask_rate_ip": "Rate limit per IP per minute",
         "ask_rate_user": "Rate limit per username per minute",
@@ -878,6 +910,95 @@ def prompt_gunicorn_config(repo_dir=BASE_DIR, input_fn=input):
     return guni
 
 
+BROWSE_PRESETS = {
+    "loose": {
+        "respect_robots": False,
+        "robots_missing": "allow",
+    },
+    "strict": {
+        "respect_robots": True,
+        "robots_missing": "deny",
+    },
+}
+
+NETWORK_PRESETS = {
+    "loose": {
+        "ssrf_guard": False,
+        "ssrf_ports": [80, 443, 8080],
+        "ssrf_proxy": True,
+        "ssrf_fake_ip": True,
+        "block_self": True,
+    },
+    "strict": {
+        "ssrf_guard": True,
+        "ssrf_ports": [80, 443, 8080],
+        "ssrf_proxy": True,
+        "ssrf_fake_ip": True,
+        "block_self": True,
+    },
+    "strictest": {
+        "ssrf_guard": True,
+        "ssrf_ports": [443],
+        "ssrf_proxy": False,
+        "ssrf_fake_ip": False,
+        "block_self": True,
+    },
+}
+
+SYNC_ROLES = {
+    "standalone": {"sync_paused": False, "syncable": False, "sync_url": "",
+                   "accept_applications": False},
+    "root": {"sync_paused": False, "syncable": True, "sync_url": "",
+             "accept_applications": True},
+    "root_readonly": {"sync_paused": False, "syncable": True, "sync_url": "",
+                      "accept_applications": False},
+    "mirror_distributor": {"sync_paused": False, "syncable": True,
+                           "sync_url": "", "accept_applications": False},
+    "mirror_consumer": {"sync_paused": False, "syncable": False,
+                        "sync_url": "", "accept_applications": False},
+}
+
+
+def _choose_option(prompt, options, default_key, input_fn):
+    """编号/键名选择器：options = [(key, label)]，空输入取默认项。"""
+    print(prompt)
+    for i, (key, label) in enumerate(options, 1):
+        print("  %d) %s" % (i, label))
+    keys = [k for k, _ in options]
+    while True:
+        raw = ask(t("choice"), "", input_fn=input_fn).strip()
+        if not raw:
+            return default_key if default_key in keys else keys[0]
+        if raw in keys:
+            return raw
+        try:
+            idx = int(raw) - 1
+            if 0 <= idx < len(keys):
+                return keys[idx]
+        except ValueError:
+            pass
+        print(t("invalid_choice"))
+
+
+def browse_preset(name, example=None):
+    base = json.loads(json.dumps(example or default_config().get("browse") or {}))
+    base.update(BROWSE_PRESETS[name])
+    return base
+
+
+def network_preset(name, base=None):
+    out = json.loads(json.dumps(base or default_config().get("browse") or {}))
+    out.update(NETWORK_PRESETS[name])
+    return out
+
+
+def sync_preset(role, sync_url="", local_url=None):
+    val = dict(SYNC_ROLES[role])
+    val["sync_url"] = sync_url.strip() if sync_url else ""
+    val["local_url"] = list(local_url or [])
+    return val
+
+
 def _init_config_data(input_fn=input):
     """按语义表逐项询问是否添加配置项，返回用户选择的配置 dict。"""
     example = default_config()
@@ -915,6 +1036,33 @@ def _init_config_data(input_fn=input):
                 val["announce"] = secrets.token_hex(24)
             if ask_yes_no(t("ask_gen_feedback"), True, input_fn=input_fn):
                 val["feedback"] = secrets.token_hex(24)
+        elif key == "browse":
+            bopts = [(k, t("browse_preset_" + k))
+                     for k in ("loose", "strict")]
+            bpreset = _choose_option(t("ask_browse_preset"), bopts, "strict",
+                                     input_fn)
+            nopts = [(k, t("network_preset_" + k))
+                     for k in ("loose", "strict", "strictest")]
+            npreset = _choose_option(t("ask_network_preset"), nopts, "strict",
+                                     input_fn)
+            val = network_preset(npreset, browse_preset(
+                bpreset, example.get("browse")))
+        elif key == "sync":
+            roles = ("standalone", "root", "root_readonly",
+                     "mirror_distributor", "mirror_consumer")
+            opts = [(r, t("sync_role_" + r)) for r in roles]
+            role = _choose_option(t("ask_sync_role"), opts, "standalone",
+                                  input_fn)
+            sync_url = ""
+            if role in ("mirror_distributor", "mirror_consumer"):
+                sync_url = ask(t("ask_sync_url"), "", input_fn=input_fn).strip()
+            local_urls = []
+            if role != "standalone":
+                raw_urls = ask(t("ask_local_urls"), "", input_fn=input_fn)
+                local_urls = [x.strip() for x in
+                              re.split(r"[,，\s]+", raw_urls or "")
+                              if x.strip()]
+            val = sync_preset(role, sync_url, local_urls)
         else:
             val = json.loads(json.dumps(example.get(key)))
         cfg[key] = val

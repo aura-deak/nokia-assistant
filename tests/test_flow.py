@@ -480,8 +480,9 @@ with _tempfile.TemporaryDirectory() as _td:
     _cfg_sel = _deploy._init_config_data(
         input_fn=lambda _p="": next(_ans, "n"))
     check("初始化可拒绝全部配置项", _cfg_sel == {}, _cfg_sel)
-    _ans2 = iter(["y", "n", "y", "120", "60", "n", "y", "n", "n", "n",
-                  "y", "y", "y"])
+    _ans2 = iter(["y", "n", "y", "120", "60", "n", "y", "1", "1", "n",
+                  "y", "2", "https://a.example.com, https://b.example.com",
+                  "n", "n", "y", "y", "y"])
     _cfg_sel2 = _deploy._init_config_data(
         input_fn=lambda _p="": next(_ans2, "n"))
     check("初始化按项勾选配置",
@@ -489,9 +490,45 @@ with _tempfile.TemporaryDirectory() as _td:
           and _cfg_sel2["rate_limit"] == {"ip_per_minute": 120,
                                           "user_per_minute": 60}
           and "browse" in _cfg_sel2 and "deploy" not in _cfg_sel2
+          and "test_size" not in _cfg_sel2
           and "api_keys" in _cfg_sel2
           and set(_cfg_sel2["api_keys"]) <= {"announce", "feedback"},
           sorted(_cfg_sel2))
+    check("初始化浏览策略与网络安全策略预设分开",
+          _cfg_sel2["browse"]["respect_robots"] is False
+          and _cfg_sel2["browse"]["robots_missing"] == "allow"
+          and _cfg_sel2["browse"]["ssrf_guard"] is False,
+          _cfg_sel2.get("browse"))
+    check("初始化角色预设主服务器",
+          _cfg_sel2["sync"] == {
+              "sync_paused": False, "syncable": True, "sync_url": "",
+              "accept_applications": True,
+              "local_url": ["https://a.example.com",
+                            "https://b.example.com"]},
+          _cfg_sel2.get("sync"))
+    _ans3 = iter(["n", "n", "n", "n", "n", "n", "y", "4",
+                  "https://root.example.com", "", "n", "n", "n"])
+    _cfg_sel3 = _deploy._init_config_data(
+        input_fn=lambda _p="": next(_ans3, "n"))
+    check("初始化角色预设镜像分发节点",
+          _cfg_sel3.get("sync") == {
+              "sync_paused": False, "syncable": True,
+              "sync_url": "https://root.example.com",
+              "accept_applications": False, "local_url": []},
+          _cfg_sel3.get("sync"))
+    check("部署浏览与网络安全预设分离",
+          _deploy.browse_preset("strict")["respect_robots"] is True
+          and "ssrf_guard" not in _deploy.BROWSE_PRESETS["loose"]
+          and _deploy.network_preset("strictest")["ssrf_ports"] == [443]
+          and _deploy.network_preset("strictest")["ssrf_proxy"] is False
+          and _deploy.network_preset("strict")["ssrf_guard"] is True
+          and _deploy.network_preset("loose")["ssrf_guard"] is False, "")
+    check("部署同步角色预设表",
+          _deploy.SYNC_ROLES["root"]["accept_applications"] is True
+          and _deploy.SYNC_ROLES["root_readonly"]["accept_applications"]
+          is False
+          and _deploy.SYNC_ROLES["mirror_consumer"]["syncable"] is False,
+          "")
     _deploy._META_CACHE = {}
     # SearXNG 自动配置辅助函数
     _sx_yml = os.path.join(_td, "settings.yml")
