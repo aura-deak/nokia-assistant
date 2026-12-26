@@ -51,7 +51,7 @@ jobs:
       # 发到公告栏：内容为「$TAG 发布：」+ 版本日志（按字符截断，总长不超 300 字上限）
       - name: Post announcement via API
         env:
-          ANNOUNCE_URL: ${{ secrets.ANNOUNCE_URL }}
+          ANNOUNCE_URL: http://nokia.auradeak.qd.je/api/announce
           ANNOUNCE_API_KEY: ${{ secrets.ANNOUNCE_API_KEY }}
           TAG: ${{ github.ref_name }}
           NOTES_FILE: ${{ runner.temp }}/release-notes.md
