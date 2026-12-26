@@ -10,6 +10,7 @@
       "name": "NVIDIA NIM",
       "base_url": "https://integrate.api.nvidia.com/v1",
       "api_key": "填入密钥",
+      "default": true,
       "models": ["nvidia/nemotron-3-super-120b-a12b"]
     }
   ],

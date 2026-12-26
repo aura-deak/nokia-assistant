@@ -26,7 +26,8 @@ snapshot.py   诺基亚浏览器快照格式
 tools.py      词典（中英）+ 翻译（搜索已并入浏览页）
 weather.py    天气（Open-Meteo，wttr.in 降级，可存常用地名）
 rss.py        RSS 阅读器（feedparser，复用浏览防护）
-game.py       52 周奋斗（FightOrRest 重实现）
+game.py       五子棋（pygomoku AI，棋盘渲染为表格+链接）
+devtools.py   浏览器能力测试页（/test：HTML5/CSS3 探针、字符容纳、页面大小上限）
 aikeys.py     内置模型加载与分层
 aitools.py    AI 对话工具集（天气/词典/翻译/搜索/网页浏览/RSS/书库/常用地点）
 ratelimit.py  IP 与用户名限流
@@ -75,12 +76,17 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - 意见反馈：登录用户在设置页经 `/settings/feedback` 提交（纯文本、单条 500 字内、换行保留），管理员经 `/admin/feedback` 查看（12 条/页）与删除，表 `feedback`；旧 `/feedback` 已移除。另有鉴权 API `GET /api/feedback`、`DELETE /api/feedback/<id>`（密钥 `api_keys.feedback`），`.github/workflows/feedback.yml` 每周五 17:00（北京时间，cron UTC 09:00）拉取转 GitHub issue 后删除原条目，站点地址在 GitHub secrets `FEEDBACK_URL`/`FEEDBACK_API_KEY`。
 - 天气支持保存常用地名（表 `weather_places`，每账号最多 8 个，存名称+经纬度+行政区）：存过地点后进 `/weather` 直接展示第一个已存地点的天气，页顶「我的地点」可切换（`?pid=`）可删（`/weather/del/<id>`）；查询/候选页选中的地点可经 `/weather/save` 存为常用。
 - API 鉴权公共函数 `api_key`/`api_authorized` 在 `helpers.py`：密钥存 `config.json` 的 `api_keys` 节（热读），请求带 `X-Api-Key` 或 Bearer，hmac.compare_digest 恒时比较；不配即 401。
-- 设置页 `/settings`：账号退出、底栏功能显隐（`nav_prefs.hidden`，主页/全部功能/设置固定显示，隐藏项仍可从 `/features` 进入）、偏好模型、意见反馈、隐私密码、备份/恢复/注销；`/features` 无需登录列出七个功能及说明。
+- 设置页 `/settings`：账号退出、底栏功能显隐（`nav_prefs.hidden`，主页/全部功能/设置固定显示，隐藏项仍可从 `/features` 进入）、偏好模型、意见反馈、隐私密码、备份/恢复/注销；`/features` 无需登录列出全部功能及说明。
 - 隐私密码（测试功能，`secure.py`）：四位数字，设置时生成随机密钥并用 PBKDF2-HMAC-SHA256（20 万轮）派生的子密钥包装后存 `users.passwd_a`（值以 `passwd_` 开头），再加密全部 AI 消息正文与会话标题；密钥缓存在内存，20 分钟无活动驱逐，锁定后 AI 页只显示解锁表单（POST `/settings/passwd` do=unlock）。支持修改（重包密钥）与解除（记录解密回明文），忘记密码无法恢复。
 - 数据备份：`GET /settings/backup` 下载 ZIP（`data.json` 元数据 + `novels/<id>.txt`，不含明文接口密钥，含 `passwd_a`；设了隐私密码先验密），`POST /settings/restore` 上传 ZIP 整账号覆盖（校验大小与结构、id 重映射），`POST /settings/delete` 输入用户名确认后注销并删除全部数据与小说文件。
 - 关于页 `/about`：版本号读 `.version` 文件（部署时写 tag 名，本地无此文件显示 dev）、GPLv3 链接跳 GNU 官网原文、第三方依赖许可证从根目录 `LICENSES` 现场拼（`about.py` 每次请求重读，改文件免重启）；另有「部署信息」节显示 `config.json` 的 `deploy.server_name` 与 `deploy.extra_html`（HTML 原样输出，热读），StarryFRP 致谢放在 `extra_html` 里。`LICENSES` 由 `tools/gen_licenses.py` 从 venv 包元数据生成，依赖变更后重跑并提交。
-- 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。部署脚本 `deploy.py` 仅用标准库，启动先选中文/English；初始化依次装依赖、交互生成 `config.json`（可随机生成 `api_keys`）和 `data/api_keys.json`（权限 600）、可选自动配置 SearXNG（问本机是否已有实例：有则问端口写 `searxng_url`；没有则克隆到 `~/searxng`、建 venv 装依赖、改 `searx/settings.yml` 的端口/随机 `secret_key`/`formats` 加 `json`、写 `searxng.service` 用户服务并写 `searxng_url`）、可选把用户名写入 `admin_users`、可选注册 systemd 用户服务（询问 gunicorn bind/端口/worker/线程/超时/日志后生成 `~/.config/systemd/user/nokia-assistant.service`，`ExecStart` 用 `.venv/bin/gunicorn ... app:app`，默认 1 worker + 4 线程 gthread）；另带 `config.json` 与 `data/api_keys.json` 的交互式编辑器。
+- 依赖用 uv 管理（`run.sh` 里 uv 优先、pip 兜底，`requirements.txt` 较新时自动重建 .venv）。部署脚本 `deploy.py` 仅用标准库，启动先选中文/English；初始化依次装依赖、交互生成 `config.json`（按 `deploy_meta.json` 逐项给出语义说明并询问是否添加该键，可拒绝不留键走代码默认；`deploy` 问站名、`rate_limit` 问次数、`api_keys` 问是否随机生成）和 `data/api_keys.json`（权限 600）、可选自动配置 SearXNG（问本机是否已有实例：有则问端口写 `searxng_url`；没有则克隆到 `~/searxng`、建 venv 装依赖、改 `searx/settings.yml` 的端口/随机 `secret_key`/`formats` 加 `json`、写 `searxng.service` 用户服务并写 `searxng_url`）、可选把用户名写入 `admin_users`、可选注册 systemd 用户服务（询问 gunicorn bind/端口/worker/线程/超时/日志后生成 `~/.config/systemd/user/nokia-assistant.service`，`ExecStart` 用 `.venv/bin/gunicorn ... app:app`，默认 1 worker + 4 线程 gthread）；另带 `config.json` 与 `data/api_keys.json` 的交互式编辑器，编辑器为语义化展示：每项的名称/说明来自根目录 `deploy_meta.json`（键为配置路径，`*` 通配数字段与 `api_keys.*` 前缀，未命中回退显示原路径，中英双语）；按 `a` 添加键时只列出语义表中存在而当前尚不存在的键供选择，值默认取 `config.example.json` / `api_keys.example.json` 同名路径的示例值（回车即用）。
 - 折叠交互用纯 HTML `<details>/<summary>`：设置页全部区块、AI 首页历史会话列表默认收起；聊天页把最后一轮问答之前的全部历史消息收进一个「历史对话」折叠块，最后一轮保持展开。
+- AI 免费组顺序与默认组完全由 `data/api_keys.json` 决定：组可标 `default: true`，排最前并作默认模型；代码不再按名字判断 NVIDIA 等厂商。
+- 五子棋（`game.py`，替换原 52 周奋斗）：机器走棋用 `pygomoku`（AlphaBeta 启发式，按子模块导入绕过其 pygame 顶层依赖），棋盘不可变风格使用（每步 `dataclasses.replace` 复制）；会话只存 JSON 状态（size/moves/first/winner），每请求按落子序列重放棋盘。棋盘渲染为 HTML 表格，空格是链接（`-` 空 / `0` 用户 / `x` 机器），先手随机；棋盘大小由用户填入 `/test/width` 测出的字符容纳数（8-25，小于 8 拒绝开局）。
+- 浏览器能力测试页（`devtools.py`，`/test`，进底栏导航）：HTML5/CSS3 人工对照清单、字符容纳宽度（+1/+10/-1/-10 调到恰好不换行）、页面大小上限（初始化时生成一次随机文本文件 `data/test_random.txt`（约 max_kb 大小，base64 抗压缩），后续读文件；按钮 +1000K/+100K/+10K/-10K/-100K/-1000K）。**`/test/size` 是全站 8KB 单页上限的唯一豁免**；且**仅限登录用户**、每用户每天限测 `daily_runs` 次（达到上限或相邻请求间隔超过 `gap_seconds` 视为本次测试结束）、按 IP 限流 `ip_per_minute`、成功响应允许缓存（`Cache-Control: public, max-age=cache_seconds`，不走全局 no-store）。参数全部在 `config.json` 的 `test_size` 节（热读，缺省 5120/600/1/30/86400），记录表 `size_test_runs`。
+- 服务器与节点列表：`config.json` 的 `servers` 节（名称→URL 键值对，热读，`helpers.load_servers()`），页面 `/servers`（挂 `about.py`）；底部导航所有页面（含登录页）都带「服务器与节点列表」链接。
+- 会话加固（防功能机/网关随机掉登录）：`SESSION_REFRESH_EACH_REQUEST=True` 每次请求续期 30 天 cookie；所有响应加 `Vary: Cookie` 防网关按 URL 复用缓存页；登录落 `sessions` 表（`sid`/`user_id`/`username`）供审计。
 
 ## 介绍视频
 

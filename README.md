@@ -82,9 +82,27 @@
 </details>
 
 <details>
-<summary><b>52 周奋斗</b>（<code>/game</code>）</summary>
+<summary><b>五子棋</b>（<code>/game</code>）</summary>
 
-重实现自 [FightOrRest](https://github.com/aura-deak/FightOrRest)。52 周，每周选择休息（精力 +5、灵感 +3）或奋斗（精力 -5、灵感 -3，成就 +7 加随机数，上限为当前灵感），精力或灵感归零提前结束，最后看总成就。状态存在会话里，纯表单操作。
+与机器对弈的五子棋，机器走棋由 [pygomoku](https://pypi.org/project/pygomoku/) 的 AlphaBeta 启发式搜索驱动，先手随机。棋盘渲染为纯 HTML 表格，空格是链接（空 `-`、你 `0`、机器 `x`），点空格落子，机器自动回应。棋盘大小要你先在「测试-字符容纳」页测出浏览器一行能容纳的字符数再填入（8-25；小于 8 无法开局）。状态存在会话里，纯表单操作。
+
+</details>
+
+<details>
+<summary><b>浏览器能力测试</b>（<code>/test</code>）</summary>
+
+功能机浏览器能力参差，三个测试帮你在自己的设备上摸底：
+
+- **HTML5 与 CSS3 能力**：一组标记探针（`details`、`progress`、各类 `input`、`canvas`、`svg`、圆角/半透明/阴影/渐变等内联样式），逐项肉眼确认是否正常。
+- **字符容纳宽度**：一行 `x`，用 +1/+10/-1/-10 链接调整到「恰好不换行」，该数字就是一行容纳上限（五子棋棋盘大小用它）。
+- **页面大小上限**：仅限登录用户，每账号每天限测一次（连续请求间隔超过 10 分钟或达到上限即视为本次测试结束）；初始化时生成一次随机文本文件，后续从文件读取，按钮为 +1000K/+100K/+10K/-10K/-100K/-1000K，默认上限 5MB，按 IP 限流，成功响应允许缓存；参数在 `config.json` 的 `test_size` 节。此页不受全站 8KB 单页限制约束。
+
+</details>
+
+<details>
+<summary><b>服务器与节点列表</b>（<code>/servers</code>）</summary>
+
+所有页面（含登录页）底部都有「服务器与节点列表」链接。列表内容来自 `config.json` 的 `servers` 节（名称→URL 键值对，热读），部署者可按需配置多个入口（如国内/境外线路）。
 
 </details>
 
@@ -125,8 +143,8 @@ python3 deploy.py
 
 脚本只用 Python 标准库，启动先选中英文或中文，主菜单有两项：
 
-- **初始化**：检查并安装依赖（uv 优先、venv + pip 兜底）→ 交互生成 `config.json`（服务器名、限流、可选随机生成 `api_keys.announce`/`feedback`）和 `data/api_keys.json`（权限 600，可填模型密钥）→ 可选自动配置 SearXNG：询问本机是否已有 SearXNG 实例，有则询问部署端口并写入 `searxng_url`；没有则从源码克隆到 `~/searxng`（git clone + venv + pip install，清华镜像）、改写 `searx/settings.yml`（随机 `secret_key`、端口 8888、`formats` 加 `json`）、写入 `searxng.service` 用户服务并配置 `searxng_url` → 询问是否把用户名加入 `admin_users`（账号仍需在网页注册）→ 询问是否添加 systemd 用户服务。加服务时会询问 gunicorn 运行配置：监听地址、端口、worker 数（默认 1，多 worker 会提示进程内缓存/锁不一致风险）、线程数（默认 4，gthread）、超时秒数与日志文件，然后写入 `~/.config/systemd/user/nokia-assistant.service`（`ExecStart` 执行 `.venv/bin/gunicorn ... app:app`）并可选现在启用启动。
-- **编辑配置文件**：交互式修改 `config.json` 和 `data/api_keys.json`，按当前值类型校验输入（布尔、整数、列表、JSON 对象），密钥字段显示掩码，每次保存原子写回。
+- **初始化**：检查并安装依赖（uv 优先、venv + pip 兜底）→ 交互生成 `config.json`（按 `deploy_meta.json` 逐项显示语义说明并询问是否添加该键：`deploy` 问服务器名、`rate_limit` 问限流次数、`api_keys` 问是否随机生成 `announce`/`feedback`，其余项确认添加即填入示例值，拒绝则省略该键走代码默认）和 `data/api_keys.json`（权限 600，可填模型密钥）→ 可选自动配置 SearXNG：询问本机是否已有 SearXNG 实例，有则询问部署端口并写入 `searxng_url`；没有则从源码克隆到 `~/searxng`（git clone + venv + pip install，清华镜像）、改写 `searx/settings.yml`（随机 `secret_key`、端口 8888、`formats` 加 `json`）、写入 `searxng.service` 用户服务并配置 `searxng_url` → 询问是否把用户名加入 `admin_users`（账号仍需在网页注册）→ 询问是否添加 systemd 用户服务。加服务时会询问 gunicorn 运行配置：监听地址、端口、worker 数（默认 1，多 worker 会提示进程内缓存/锁不一致风险）、线程数（默认 4，gthread）、超时秒数与日志文件，然后写入 `~/.config/systemd/user/nokia-assistant.service`（`ExecStart` 执行 `.venv/bin/gunicorn ... app:app`）并可选现在启用启动。
+- **编辑配置文件**：交互式修改 `config.json` 和 `data/api_keys.json`，按当前值类型校验输入（布尔、整数、列表、JSON 对象），密钥字段显示掩码，每次保存原子写回。每项显示语义化的名称与说明（来自 `deploy_meta.json`，中英双语，未收录的项回退显示原始路径）。
 
 ## 配置
 
@@ -153,9 +171,10 @@ python3 deploy.py
 - `rate_limit`：限流额度，缺哪项就用默认值。
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
 - `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告、`feedback` 供 `GET/DELETE /api/feedback` 拉取与删除反馈（GitHub Actions 用），不配即对应 API 一律 401。
+- `servers`：服务器与节点列表（名称→URL 键值对，热读），显示在 `/servers` 页，所有页面底部有入口链接；不配置则页面提示未配置。
 - `deploy`：部署信息，显示在关于页的「部署信息」节，每次请求热读。`server_name` 为服务器名称（如 `official`）；`extra_html` 为拓展信息，按 HTML 原样输出（配置为本地可信内容），可放致谢、部署说明等。
 
-`data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表；`magpie` 是一组同样的字段。文件权限建议 600。
+`data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表，可加 `"default": true` 把该组排到最前并作为默认模型（组顺序与默认完全由配置决定，代码不按厂商名判断）；`magpie` 是一组同样的字段。文件权限建议 600。
 
 `secret.key` 是会话签名密钥，首次启动自动生成 32 字节随机值，权限 600，可以用环境变量 `SECRET_KEY` 覆盖。删掉这个文件，所有登录态一起失效。
 

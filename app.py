@@ -8,7 +8,8 @@ import secrets
 from flask import Flask, render_template, request, session, redirect, url_for
 
 from db import init_db, get_db, close_db
-from helpers import current_user, is_admin, msg_page, register_filters, NAV_FUNCS
+from helpers import (client_ip, current_user, is_admin, msg_page,
+                     register_filters, NAV_FUNCS)
 import auth
 import browse
 import aichat
@@ -19,6 +20,7 @@ import rss
 import announce
 import feedback
 import game
+import devtools
 import about
 import features
 import settings
@@ -71,6 +73,9 @@ def create_app():
         SECRET_KEY=key,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        # 每次请求都续期 30 天会话 cookie：功能机/网关下随机「掉登录」
+        # 的主因之一是 cookie 到期前未续期
+        SESSION_REFRESH_EACH_REQUEST=True,
         PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,
         MAX_CONTENT_LENGTH=16 * 1024 * 1024,
         JSON_AS_ASCII=False,
@@ -91,6 +96,7 @@ def create_app():
     app.register_blueprint(announce.bp)
     app.register_blueprint(feedback.bp)
     app.register_blueprint(game.bp)
+    app.register_blueprint(devtools.bp)
     app.register_blueprint(about.bp)
     app.register_blueprint(features.bp)
     app.register_blueprint(settings.bp)
@@ -148,14 +154,7 @@ def create_app():
         """IP + 用户名双维度限流（60 秒滑动窗口）+ 用户活跃度记录。"""
         if request.endpoint in (None, "static"):
             return None
-        ip = request.remote_addr or "?"
-        if ip in ("127.0.0.1", "::1"):
-            # 经 Cloudflare 隧道访问时取真实访客地址
-            fwd = (request.headers.get("CF-Connecting-IP")
-                   or (request.headers.get("X-Forwarded-For") or "").split(",")[0])
-            fwd = (fwd or "").strip()[:64]
-            if fwd:
-                ip = fwd
+        ip = client_ip()
         uname = ""
         user = current_user()
         if user:
@@ -173,8 +172,19 @@ def create_app():
 
     @app.after_request
     def no_cache(resp):
+        # 页面大小测试页测的是浏览器解析上限，允许传输层缓存
+        if request.endpoint == "test.size" and resp.status_code == 200:
+            return resp
         # 功能机代理可能缓存页面；聊天状态需要手动刷新可见，必须禁缓存
         resp.headers["Cache-Control"] = "no-store, max-age=0"
+        # 提示网关：响应内容随 Cookie 不同而不同，禁止按 URL 复用缓存页
+        # （随机「掉登录」的常见根因是网关复用了缓存下来的未登录页面）
+        vary = resp.headers.get("Vary")
+        if vary:
+            if "Cookie" not in vary:
+                resp.headers["Vary"] = vary + ", Cookie"
+        else:
+            resp.headers["Vary"] = "Cookie"
         return resp
 
     @app.errorhandler(404)

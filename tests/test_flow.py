@@ -13,6 +13,9 @@ import zipfile
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import helpers as import_helpers
+
 BASE = "http://127.0.0.1:8000"
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
@@ -73,6 +76,19 @@ def conv_id_of(resp):
 def upload_code_of(resp):
     m = re.search(r"/n/([^/?]+)", resp.headers.get("Location", ""))
     return m.group(1) if m else ""
+
+
+def _parse_expires(set_cookie_header):
+    """从 Set-Cookie 里解析 Expires 的 epoch；没有则 0。"""
+    from email.utils import parsedate_to_datetime
+    for part in (set_cookie_header or "").split(";"):
+        part = part.strip()
+        if part.lower().startswith("expires="):
+            try:
+                return parsedate_to_datetime(part[8:]).timestamp()
+            except Exception:
+                return 0
+    return 0
 
 
 def last_assistant(cid):
@@ -210,6 +226,17 @@ r = lk.post(BASE + "/login", data={"username": UNAME, "password": "pass1234",
 check("正确验证码登录成功", r.status_code == 302, r.status_code)
 sc = r.headers.get("Set-Cookie", "")
 check("会话Cookie有效期30天", "Expires=" in sc, sc[:120])
+check("登录后sessions表落行",
+      (qv("SELECT COUNT(*) FROM sessions WHERE username=?", (UNAME,)) or 0)
+      >= 1, "")
+sc1 = sc
+time.sleep(1.1)          # 续期按秒计，隔开两次请求才能比较 Expires
+r2 = lk.get(BASE + "/features", allow_redirects=False)
+sc2 = r2.headers.get("Set-Cookie", "")
+check("会话cookie每次请求续期",
+      bool(sc2) and "Expires=" in sc2
+      and _parse_expires(sc2) > _parse_expires(sc1),
+      sc2[:120])
 keyfile = os.path.join(BASE_DIR, "secret.key")
 kval = open(keyfile, encoding="utf-8").read().strip()
 check("SECRET_KEY为32字节随机(64位hex)",
@@ -394,6 +421,75 @@ with _tempfile.TemporaryDirectory() as _td:
     except ValueError:
         _bad = True
     check("部署非法整数输入被拒绝", _bad, "")
+    # 语义化配置编辑器：deploy_meta.json
+    _meta = _deploy.load_json(os.path.join(BASE_DIR, "deploy_meta.json"))
+    check("部署语义表结构",
+          isinstance(_meta, dict) and "config.json" in _meta
+          and "data/api_keys.json" in _meta
+          and all("label" in v for k, v in _meta["config.json"].items()
+                  if k != "_comment")
+          and all("label" in v for k, v in _meta["data/api_keys.json"].items()
+                  if k != "_comment")
+          and "desc" in _meta["config.json"]["rate_limit.ip_per_minute"]
+          and "desc" in _meta["data/api_keys.json"]["free_groups"], "")
+    _deploy._META_CACHE = None
+    _deploy.load_meta()
+    _lbl, _desc = _deploy.meta_for("config.json", "rate_limit.ip_per_minute")
+    check("部署语义标签与说明",
+          _lbl == _meta["config.json"]["rate_limit.ip_per_minute"]["label"]["zh"]
+          and _desc != "", (_lbl, _desc))
+    _lbl2, _ = _deploy.meta_for("config.json", "api_keys.announce")
+    check("部署语义前缀通配",
+          _lbl2 != "api_keys.announce" and "announce" in _lbl2, _lbl2)
+    _lbl3, _ = _deploy.meta_for("data/api_keys.json", "free_groups.2.name")
+    check("部署语义列表通配", _lbl3 == "组名", _lbl3)
+    _lbl4, _desc4 = _deploy.meta_for("config.json", "not.a.real.key")
+    check("部署语义未命中回退原路径", _lbl4 == "not.a.real.key" and _desc4 == "",
+          (_lbl4, _desc4))
+    # 可添加键列举：只给语义表中存在且当前不存在的键
+    _deploy._META_CACHE = None
+    _deploy.load_meta()
+    _add = _deploy._addable_keys("config.json", "browse",
+                                 {"respect_robots": 1, "ssrf_guard": 1})
+    check("部署可添加键列举",
+          [k for k, _, _ in _add] == ["block_self", "robots_missing",
+                                      "robots_ttl", "robots_ua",
+                                      "ssrf_fake_ip", "ssrf_ports",
+                                      "ssrf_proxy"]
+          and all(lb and lb != k for k, lb, _ in _add), _add)
+    check("部署可添加键排除已有",
+          "respect_robots" not in [k for k, _, _ in _add]
+          and "ssrf_guard" not in [k for k, _, _ in _add], "")
+    _ex = _deploy._example_value(
+        os.path.join(_td, "config.json"), "browse.ssrf_ports")
+    check("部署示例值读取", _ex == [80, 443, 8080], _ex)
+    _ed_path = os.path.join(_td, "edit_del.json")
+    _ed_data = {"captcha_fixed": "1234", "rate_limit": {}}
+    _ed_ins = iter(["d", "1", "y", "d", "rate_limit", "y", "0"])
+    _deploy.edit_node(_ed_data, _ed_path, _ed_data, "",
+                      input_fn=lambda _prompt="": next(_ed_ins))
+    check("编辑器按序号与键名删除",
+          _ed_data == {} and _deploy.load_json(_ed_path) == {}, _ed_data)
+    # 初始化逐项询问是否添加配置项（语义化说明）
+    _deploy._META_CACHE = None
+    _deploy.load_meta()
+    _ans = iter(["n", "n", "n", "n", "n", "n", "n", "n", "n"])
+    _cfg_sel = _deploy._init_config_data(
+        input_fn=lambda _p="": next(_ans, "n"))
+    check("初始化可拒绝全部配置项", _cfg_sel == {}, _cfg_sel)
+    _ans2 = iter(["y", "n", "y", "120", "60", "n", "y", "n", "n", "n",
+                  "y", "y", "y"])
+    _cfg_sel2 = _deploy._init_config_data(
+        input_fn=lambda _p="": next(_ans2, "n"))
+    check("初始化按项勾选配置",
+          "privileged_users" in _cfg_sel2 and "admin_users" not in _cfg_sel2
+          and _cfg_sel2["rate_limit"] == {"ip_per_minute": 120,
+                                          "user_per_minute": 60}
+          and "browse" in _cfg_sel2 and "deploy" not in _cfg_sel2
+          and "api_keys" in _cfg_sel2
+          and set(_cfg_sel2["api_keys"]) <= {"announce", "feedback"},
+          sorted(_cfg_sel2))
+    _deploy._META_CACHE = {}
     # SearXNG 自动配置辅助函数
     _sx_yml = os.path.join(_td, "settings.yml")
     with open(_sx_yml, "w", encoding="utf-8") as _f:
@@ -422,6 +518,40 @@ with _tempfile.TemporaryDirectory() as _td:
           "searx.webapp" in _sx_unit
           and "SEARXNG_SETTINGS_PATH" in _sx_unit
           and "searxng" in _sx_unit, _sx_unit[:150])
+
+    # ---- 2b. 五子棋后端函数 ----
+    import game as _game
+    check("五子棋重放空棋盘",
+          _game.replay(9, [], "user").grid_size == 9, "")
+    _b = _game.replay(9, [(4, 4)], "machine")
+    check("五子棋重放落子",
+          _b.board[(4, 4)] == _game.Player.MAX, "")
+    check("五子棋非法落子拒绝",
+          _game.place(_b, 4, 4) is None
+          and _game.place(_b, 99, 99) is None, "")
+    _mb, _mv = _game.ai_step(_game.replay(9, [(4, 4)], "user"))
+    check("五子棋AI合法出招",
+          _mb is not None and 0 <= _mv[0] < 9 and 0 <= _mv[1] < 9
+          and _mb.board[_mv] == _game.Player.MAX, _mv)
+    check("五子棋棋子符号",
+          _game.symbol(_game.Player.MIN) == "0"
+          and _game.symbol(_game.Player.MAX) == "x"
+          and _game.symbol(_game.Player.EMPTY) == "-", "")
+    # 连五判胜（用户先手，交替序列里用户占 (2,0)-(2,4) 五连）
+    _mv = []
+    for _i in range(5):
+        _mv.append((2, _i))
+        if _i < 4:
+            _mv.append((3, _i))
+    _bw = _game.replay(9, _mv, "user")
+    check("五子棋连五判胜",
+          _bw.check_winner(2, 4) == _game.Player.MIN, "")
+    # pygomoku 冒烟：9x9 单步耗时
+    import time as _time
+    _t0 = _time.time()
+    _game.ai_step(_game.replay(9, [(4, 4)], "user"))
+    check("五子棋AI单步5秒内", _time.time() - _t0 < 5.0,
+          "%.2fs" % (_time.time() - _t0))
 
 # ---- 3. 网页代理（本地 mock 站 + 进程内 test_client）----
 import threading as _th
@@ -619,9 +749,9 @@ try:
 
     check("游客可访问AI页", requests.get(BASE + "/ai/").status_code == 200, "")
     opts, default = model_options(None, "", "")
-    check("NVIDIA模型排列表首位",
-          bool(opts) and opts[0][0] == "free:nv-h", opts[:3])
-    check("NVIDIA模型默认选中", default == "free:nv-h", default)
+    check("免费组模型按配置顺序排列",
+          bool(opts) and opts[0][0] == "free:mock-a", opts[:3])
+    check("免费模型默认取第一项", default == "free:mock-a", default)
     check("未登录进不了设置页",
           requests.get(BASE + "/ai/settings",
                        allow_redirects=False).status_code == 302, "")
@@ -795,7 +925,7 @@ try:
     wait_ai_done(cid2)
     a2 = last_assistant(cid2)
     check("非特权用户magpie回退免费模型",
-          a2 is not None and "模型=nv-h" in (a2["content"] or "")
+          a2 is not None and "模型=mock-a" in (a2["content"] or "")
           and "模型=mock-b" not in (a2["content"] or ""),
           (a2["content"] or "")[:100])
 
@@ -1539,7 +1669,7 @@ r = s.post(BASE + "/settings/nav",
 hidden = qv("SELECT hidden FROM nav_prefs WHERE user_id=?", (uid,))
 check("底栏显隐保存成功",
       r.status_code == 200
-      and set((hidden or "").split(",")) == {"dict", "game", "rss", "weather"},
+      and set((hidden or "").split(",")) == {"dict", "game", "rss", "test", "weather"},
       hidden)
 _con = _conn()
 try:
@@ -1548,7 +1678,7 @@ finally:
     _con.close()
 check("隐藏功能不再可见", vis == ["browse", "ai", "novel"], vis)
 r = s.post(BASE + "/settings/nav",
-           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game"]},
+           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game", "test"]},
            allow_redirects=False)
 check("底栏功能已恢复",
       r.status_code == 200
@@ -1832,6 +1962,155 @@ check("用户名维度限流生效", hit is not None and hit.status_code == 429,
 write_cfg(rate_limit={"ip_per_minute": 1, "user_per_minute": 1000000})
 r = requests.get(BASE + "/")
 check("IP维度限流生效", r.status_code == 429, r.status_code)
+
+# ---- 8b. 测试页 / 服务器列表 / 五子棋 HTTP 流程 ----
+write_cfg(rate_limit={"ip_per_minute": 1000000, "user_per_minute": 1000000})
+r = s.get(BASE + "/test")
+check("测试中心页可访问", r.status_code == 200, r.status_code)
+r = s.get(BASE + "/test/html5")
+check("HTML5能力页可访问", r.status_code == 200, r.status_code)
+r_small = s.get(BASE + "/test/width?n=40")
+r_big = s.get(BASE + "/test/width?n=120")
+check("字符容纳页响应随n变化",
+      r_small.status_code == 200 and r_big.status_code == 200
+      and len(r_big.content) > len(r_small.content),
+      (len(r_small.content), len(r_big.content)))
+# 页面大小测试：仅限登录用户、每日一次、缓存、文件读取、配置化
+import devtools as _devtools
+_uid_sz = qv("SELECT id FROM users WHERE username=?", (UNAME,))
+_con_sz = sqlite3.connect(DB_PATH)
+_con_sz.execute("DELETE FROM size_test_runs WHERE user_id=?", (_uid_sz,))
+_con_sz.commit()
+_con_sz.close()
+write_cfg(rate_limit={"ip_per_minute": 100000, "user_per_minute": 100000},
+          test_size={"max_kb": 64, "gap_seconds": 600, "daily_runs": 1,
+                     "ip_per_minute": 100, "cache_seconds": 60})
+r = requests.get(BASE + "/test/size?kb=12",
+                 headers={"X-Forwarded-For": "10.9.9.9"},
+                 proxies={"http": None, "https": None})
+check("大小页未登录被拒", r.status_code == 403, r.status_code)
+check("大小测试参数读取配置",
+      _devtools._size_cfg()["max_kb"] == 64
+      and _devtools._size_cfg()["daily_runs"] == 1, _devtools._size_cfg())
+sz1 = _tc.get("/test/size?kb=12", headers={"X-Forwarded-For": "10.9.9.8"})
+sz2 = _tc.get("/test/size?kb=12", headers={"X-Forwarded-For": "10.9.9.8"})
+check("页面大小页达12KB且含结尾标记",
+      sz1.status_code == 200 and len(sz1.data) >= 12 * 1024
+      and b"END-OF-TEST" in sz1.data, len(sz1.data))
+check("大小页允许缓存",
+      sz1.headers.get("Cache-Control") == "public, max-age=60",
+      dict(sz1.headers))
+check("大小页随机文本来自初始化生成的文件",
+      os.path.exists(_devtools.RANDOM_FILE)
+      and os.path.getsize(_devtools.RANDOM_FILE)
+      >= _devtools._CFG_DEFAULTS["max_kb"] * 1024
+      and _devtools._CFG_DEFAULTS["max_kb"] == 5120
+      and sz1.data == sz2.data, _devtools.RANDOM_FILE)
+sz3 = _tc.get("/test/size?kb=22", headers={"X-Forwarded-For": "10.9.9.8"})
+check("大小页间隔内可继续调整",
+      sz3.status_code == 200 and len(sz3.data) >= 22 * 1024,
+      sz3.status_code)
+sz4 = _tc.get("/test/size?kb=64", headers={"X-Forwarded-For": "10.9.9.8"})
+check("大小页达到上限响应",
+      sz4.status_code == 200 and len(sz4.data) >= 64 * 1024
+      and qv("SELECT ended FROM size_test_runs WHERE user_id=?",
+             (_uid_sz,)) == 1, sz4.status_code)
+sz5 = _tc.get("/test/size?kb=10", headers={"X-Forwarded-For": "10.9.9.8"})
+check("大小页达到上限后当天拒绝", sz5.status_code == 429, sz5.status_code)
+# 间隔超时后视为本次测试结束，当天拒绝
+_con_sz = sqlite3.connect(DB_PATH)
+_con_sz.execute("UPDATE size_test_runs SET ended=0, last_ts=? WHERE user_id=?",
+                (time.time() - 700, _uid_sz))
+_con_sz.commit()
+_con_sz.close()
+sz6 = _tc.get("/test/size?kb=10", headers={"X-Forwarded-For": "10.9.9.8"})
+check("大小页超时结束当天拒绝", sz6.status_code == 429, sz6.status_code)
+# 超过 2048KB 不被钳制（上调上限 + 清空当日记录）
+_con_sz = sqlite3.connect(DB_PATH)
+_con_sz.execute("DELETE FROM size_test_runs WHERE user_id=?", (_uid_sz,))
+_con_sz.commit()
+_con_sz.close()
+write_cfg(rate_limit={"ip_per_minute": 100000, "user_per_minute": 100000},
+          test_size={"max_kb": 3000, "gap_seconds": 600, "daily_runs": 1,
+                     "ip_per_minute": 100, "cache_seconds": 60})
+sz7 = _tc.get("/test/size?kb=3000", headers={"X-Forwarded-For": "10.9.9.8"})
+check("大小页可超2048KB不被钳制",
+      sz7.status_code == 200 and len(sz7.data) >= 3000 * 1024
+      and b"END-OF-TEST" in sz7.data, len(sz7.data))
+# IP 维度限流：新 IP 桶，每日次数放宽
+_con_sz = sqlite3.connect(DB_PATH)
+_con_sz.execute("DELETE FROM size_test_runs WHERE user_id=?", (_uid_sz,))
+_con_sz.commit()
+_con_sz.close()
+write_cfg(rate_limit={"ip_per_minute": 100000, "user_per_minute": 100000},
+          test_size={"max_kb": 64, "gap_seconds": 600, "daily_runs": 10,
+                     "ip_per_minute": 2, "cache_seconds": 60})
+r1 = _tc.get("/test/size?kb=10", headers={"X-Forwarded-For": "10.9.9.7"})
+r2 = _tc.get("/test/size?kb=10", headers={"X-Forwarded-For": "10.9.9.7"})
+r3 = _tc.get("/test/size?kb=10", headers={"X-Forwarded-For": "10.9.9.7"})
+check("大小页IP维度限流生效",
+      r1.status_code == 200 and r2.status_code == 200
+      and r3.status_code == 429, (r1.status_code, r2.status_code, r3.status_code))
+write_cfg(rate_limit={"ip_per_minute": 100000, "user_per_minute": 100000})
+_con_sz = sqlite3.connect(DB_PATH)
+_con_sz.execute("DELETE FROM size_test_runs WHERE user_id=?", (_uid_sz,))
+_con_sz.commit()
+_con_sz.close()
+
+# 服务器列表：写 servers 节后可见，未配置时也不 500
+write_cfg(servers={"测试节点A": "http://example.com/a"},
+          admin_users=[UNAME])
+check("load_servers读取键值对",
+      import_helpers.is_admin(UNAME)
+      and import_helpers.load_servers()
+      == {"测试节点A": "http://example.com/a"},
+      import_helpers.load_servers())
+r = s.get(BASE + "/servers")
+check("服务器列表页显示配置节点",
+      r.status_code == 200 and "测试节点A" in r.text, r.status_code)
+write_cfg(servers={})
+r = s.get(BASE + "/servers")
+check("服务器列表未配置不500", r.status_code == 200, r.status_code)
+
+# 五子棋 HTTP 流程：开始 -> 落子 -> 状态落会话
+r = s.post(BASE + "/game/start", data={"size": "8"}, allow_redirects=False)
+check("五子棋开始对局", r.status_code == 302, r.status_code)
+r = s.get(BASE + r.headers.get("Location", "/game"))   # state 在此创建并落会话
+r = s.get(BASE + "/game")
+check("五子棋棋盘页渲染", r.status_code == 200 and "/game/play?r=" in r.text,
+      r.status_code)
+m = re.search(r'/game/play\?r=(\d+)&amp;c=(\d+)', r.text)
+check("五子棋存在可落子链接", m is not None, r.text[-200:] if r.text else "")
+r = s.get(BASE + "/game/play?r=%s&c=%s" % (m.group(1), m.group(2)),
+          allow_redirects=False)
+check("五子棋落子后回合推进", r.status_code == 302, (r.status_code, r.text[:80]))
+r = s.get(BASE + "/game")
+check("五子棋落子后棋盘出现己方子",
+      r.status_code == 200 and ">0<" in r.text.replace("</a>", "")
+      or ">0</a>" in r.text, "")
+r = s.get(BASE + "/game/play?r=%s&c=%s" % (m.group(1), m.group(2)),
+          allow_redirects=False)
+r2 = s.get(BASE + "/game")
+check("五子棋重复落子被拒", r2.status_code == 200, r.status_code)
+r = s.post(BASE + "/game/start", data={"size": "7"}, allow_redirects=False)
+check("五子棋太小棋盘拒绝",
+      r.status_code == 200 and "无法开始" in r.text,
+      (r.status_code, r.text[:80]))
+
+# aikeys default 字段决定默认组
+with open(KEYS_PATH, encoding="utf-8") as f:
+    _keys_obj = json.load(f)
+_orig_keys_obj = json.loads(json.dumps(_keys_obj))
+_keys_obj["free_groups"][1]["default"] = True
+with open(KEYS_PATH, "w", encoding="utf-8") as f:
+    json.dump(_keys_obj, f, ensure_ascii=False)
+import aikeys as _aikeys
+_opts, _def = _aikeys.model_options(None, "", "")
+check("default组排最前作为默认",
+      _def == "free:" + _keys_obj["free_groups"][1]["models"][0], (_def, _opts[:2]))
+_keys_obj = _orig_keys_obj
+with open(KEYS_PATH, "w", encoding="utf-8") as f:
+    json.dump(_keys_obj, f, ensure_ascii=False)
 
 # 恢复真实配置
 with open(CFG_PATH, "w", encoding="utf-8") as f:

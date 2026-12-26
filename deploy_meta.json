@@ -1,0 +1,359 @@
+{
+  "_comment": "配置项语义描述（deploy.py 交互式编辑器使用）。键为配置路径，* 为通配段（如 free_groups.*.name）；未匹配到的路径回退为显示原始路径。label 为菜单显示名，desc 为该项说明。",
+  "config.json": {
+    "privileged_users": {
+      "label": {
+        "zh": "特权用户列表",
+        "en": "Privileged users"
+      },
+      "desc": {
+        "zh": "这些用户不受 10MB 账号容量限制",
+        "en": "These users bypass the 10MB quota"
+      }
+    },
+    "admin_users": {
+      "label": {
+        "zh": "管理员用户列表",
+        "en": "Admin users"
+      },
+      "desc": {
+        "zh": "可发布公告、查看统计与反馈",
+        "en": "Can post announcements, view stats and feedback"
+      }
+    },
+    "rate_limit": {
+      "label": {
+        "zh": "限流设置",
+        "en": "Rate limiting"
+      }
+    },
+    "rate_limit.ip_per_minute": {
+      "label": {
+        "zh": "每分钟 IP 限流次数",
+        "en": "IP requests per minute"
+      },
+      "desc": {
+        "zh": "单个 IP 每分钟最多请求数",
+        "en": "Max requests per minute per IP"
+      }
+    },
+    "rate_limit.user_per_minute": {
+      "label": {
+        "zh": "每分钟用户限流次数",
+        "en": "User requests per minute"
+      },
+      "desc": {
+        "zh": "单个用户名每分钟最多请求数",
+        "en": "Max requests per minute per username"
+      }
+    },
+    "captcha_fixed": {
+      "label": {
+        "zh": "固定验证码",
+        "en": "Fixed captcha"
+      },
+      "desc": {
+        "zh": "测试用：填入后验证码固定为该值，留空为随机",
+        "en": "For testing: captcha becomes this value; empty = random"
+      }
+    },
+    "browse": {
+      "label": {
+        "zh": "浏览防护开关",
+        "en": "Browse guards"
+      },
+      "desc": {
+        "zh": "网络策略：robots.txt 遵守、SSRF 防护、端口白名单、禁止代理本站等 9 项开关",
+        "en": "Network policy: robots.txt, SSRF guard, port allowlist, self-proxy block, 9 switches"
+      }
+    },
+    "browse.respect_robots": {
+      "label": {
+        "zh": "遵守 robots.txt",
+        "en": "Respect robots.txt"
+      },
+      "desc": {
+        "zh": "抓取前检查目标站 robots.txt",
+        "en": "Check robots.txt before fetching"
+      }
+    },
+    "browse.robots_missing": {
+      "label": {
+        "zh": "无 robots.txt 时",
+        "en": "When robots.txt missing"
+      },
+      "desc": {
+        "zh": "deny 拦截 / allow 放行（默认 deny：没有 robots.txt 视为不允许抓取）",
+        "en": "deny = block / allow = permit (default deny: no robots.txt means not allowed)"
+      }
+    },
+    "browse.robots_ttl": {
+      "label": {
+        "zh": "robots 缓存秒数",
+        "en": "robots cache seconds"
+      },
+      "desc": {
+        "zh": "robots.txt 结果按站点缓存时长",
+        "en": "Per-site cache duration of robots.txt"
+      }
+    },
+    "browse.robots_ua": {
+      "label": {
+        "zh": "robots 抓取 UA",
+        "en": "robots User-Agent"
+      }
+    },
+    "browse.block_self": {
+      "label": {
+        "zh": "禁止浏览本站",
+        "en": "Block self-browse"
+      },
+      "desc": {
+        "zh": "防止代理套娃自身",
+        "en": "Prevent proxying the site itself"
+      }
+    },
+    "browse.ssrf_guard": {
+      "label": {
+        "zh": "SSRF 防护",
+        "en": "SSRF guard"
+      },
+      "desc": {
+        "zh": "拦截内网地址、非 HTTP(S) 协议",
+        "en": "Block internal addresses and non-HTTP(S) protocols"
+      }
+    },
+    "browse.ssrf_ports": {
+      "label": {
+        "zh": "放行端口",
+        "en": "Allowed ports"
+      },
+      "desc": {
+        "zh": "SSRF 防护下仍放行的端口列表",
+        "en": "Ports allowed even with SSRF guard on"
+      }
+    },
+    "browse.ssrf_proxy": {
+      "label": {
+        "zh": "允许代理地址",
+        "en": "Allow proxy addresses"
+      }
+    },
+    "browse.ssrf_fake_ip": {
+      "label": {
+        "zh": "放行 Clash fake-ip 网段",
+        "en": "Allow Clash fake-ip range"
+      },
+      "desc": {
+        "zh": "放行 198.18.0.0/15",
+        "en": "Allow 198.18.0.0/15"
+      }
+    },
+    "searxng_url": {
+      "label": {
+        "zh": "SearXNG 地址",
+        "en": "SearXNG URL"
+      },
+      "desc": {
+        "zh": "站内搜索用的 SearXNG JSON API 地址",
+        "en": "SearXNG JSON API used by built-in search"
+      }
+    },
+    "servers": {
+      "label": {
+        "zh": "服务器与节点列表",
+        "en": "Servers and nodes"
+      },
+      "desc": {
+        "zh": "名称→URL，显示在 /servers 页",
+        "en": "Name→URL pairs shown on /servers"
+      }
+    },
+    "deploy": {
+      "label": {
+        "zh": "部署信息",
+        "en": "Deployment info"
+      }
+    },
+    "deploy.server_name": {
+      "label": {
+        "zh": "站点名称",
+        "en": "Site name"
+      },
+      "desc": {
+        "zh": "关于页展示的部署名称",
+        "en": "Shown on the about page"
+      }
+    },
+    "deploy.extra_html": {
+      "label": {
+        "zh": "关于页附加 HTML",
+        "en": "About-page extra HTML"
+      },
+      "desc": {
+        "zh": "原样输出到关于页（如致谢）",
+        "en": "Output verbatim on the about page"
+      }
+    },
+    "test_size": {
+      "label": {
+        "zh": "页面大小测试限制",
+        "en": "Page size test limits"
+      },
+      "desc": {
+        "zh": "仅注册用户可用；每天限测次数、相邻请求间隔、上限与限流",
+        "en": "Signed-in only; daily runs, gap, max size and rate limit"
+      }
+    },
+    "test_size.max_kb": {
+      "label": {
+        "zh": "测试页大小上限 KB",
+        "en": "Max test page size KB"
+      },
+      "desc": {
+        "zh": "默认 5120 即 5MB，请求超过会被钳制并视为本次测试结束",
+        "en": "Default 5120 (5MB); exceeding caps and ends the run"
+      }
+    },
+    "test_size.gap_seconds": {
+      "label": {
+        "zh": "测试间隔秒数",
+        "en": "Run gap seconds"
+      },
+      "desc": {
+        "zh": "相邻两次请求超过此秒数视为本次测试结束",
+        "en": "Gap above this ends the current run"
+      }
+    },
+    "test_size.daily_runs": {
+      "label": {
+        "zh": "每日测试次数",
+        "en": "Runs per day"
+      },
+      "desc": {
+        "zh": "每个用户每天可测次数",
+        "en": "Runs allowed per user per day"
+      }
+    },
+    "test_size.ip_per_minute": {
+      "label": {
+        "zh": "每分钟 IP 请求数",
+        "en": "Requests per IP per minute"
+      },
+      "desc": {
+        "zh": "/test/size 每 IP 每分钟限流",
+        "en": "Dedicated per-IP rate limit for /test/size"
+      }
+    },
+    "test_size.cache_seconds": {
+      "label": {
+        "zh": "允许缓存秒数",
+        "en": "Cache seconds"
+      },
+      "desc": {
+        "zh": "成功响应 Cache-Control max-age（允许缓存，测的是浏览器解析上限）",
+        "en": "Cache-Control max-age for successful responses"
+      }
+    },
+    "api_keys": {
+      "label": {
+        "zh": "API 密钥",
+        "en": "API keys"
+      },
+      "desc": {
+        "zh": "公告发布与反馈拉取等鉴权 API 的密钥（X-Api-Key / Bearer）",
+        "en": "Keys for authenticated APIs (announce, feedback) via X-Api-Key or Bearer"
+      }
+    },
+    "api_keys.*": {
+      "label": {
+        "zh": "API 密钥 {k}",
+        "en": "API key: {k}"
+      },
+      "desc": {
+        "zh": "调用对应鉴权 API 时用 X-Api-Key 或 Bearer 传入",
+        "en": "Pass via X-Api-Key or Bearer to the matching API"
+      }
+    }
+  },
+  "data/api_keys.json": {
+    "free_groups": {
+      "label": {
+        "zh": "免费模型组",
+        "en": "Free model groups"
+      },
+      "desc": {
+        "zh": "所有访客共用的免费上游，标 default:true 的组排最前并作默认",
+        "en": "Free upstreams shared by all visitors; default:true group goes first"
+      }
+    },
+    "free_groups.*": {
+      "label": {
+        "zh": "免费组 #{i}",
+        "en": "Free group #{i}"
+      }
+    },
+    "free_groups.*.name": {
+      "label": {
+        "zh": "组名",
+        "en": "Group name"
+      }
+    },
+    "free_groups.*.base_url": {
+      "label": {
+        "zh": "接口地址",
+        "en": "Base URL"
+      },
+      "desc": {
+        "zh": "OpenAI 兼容 API 地址",
+        "en": "OpenAI-compatible API endpoint"
+      }
+    },
+    "free_groups.*.api_key": {
+      "label": {
+        "zh": "接口密钥",
+        "en": "API key"
+      }
+    },
+    "free_groups.*.models": {
+      "label": {
+        "zh": "模型列表",
+        "en": "Models"
+      },
+      "desc": {
+        "zh": "该组可用的模型 ID，顺序即展示顺序",
+        "en": "Model IDs in display order"
+      }
+    },
+    "magpie": {
+      "label": {
+        "zh": "Magpie 网关（特权用户）",
+        "en": "Magpie gateway (privileged)"
+      }
+    },
+    "magpie.name": {
+      "label": {
+        "zh": "网关名称",
+        "en": "Gateway name"
+      }
+    },
+    "magpie.base_url": {
+      "label": {
+        "zh": "接口地址",
+        "en": "Base URL"
+      }
+    },
+    "magpie.api_key": {
+      "label": {
+        "zh": "接口密钥",
+        "en": "API key"
+      }
+    },
+    "magpie.models": {
+      "label": {
+        "zh": "模型列表",
+        "en": "Models"
+      }
+    }
+  }
+}

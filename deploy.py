@@ -26,6 +26,107 @@ KEYS_EXAMPLE = os.path.join(BASE_DIR, "api_keys.example.json")
 SERVICE_NAME = "nokia-assistant.service"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,16}$")
 
+META_PATH = os.path.join(BASE_DIR, "deploy_meta.json")
+
+# 配置项语义描述（deploy_meta.json），延迟加载并缓存
+_META_CACHE = None
+
+
+def load_meta():
+    global _META_CACHE
+    if _META_CACHE is None:
+        try:
+            with open(META_PATH, "r", encoding="utf-8") as f:
+                _META_CACHE = json.load(f)
+        except (OSError, ValueError):
+            _META_CACHE = {}
+    return _META_CACHE
+
+
+def meta_for(file_key, path, index=None):
+    """返回 (label, desc)；未命中语义表时回退为原始路径。"""
+    meta = load_meta().get(file_key, {})
+    cands = [path]
+    parts = path.split(".")
+    wildcard = ".".join("*" if p.isdigit() else p for p in parts)
+    cands.append(wildcard)
+    if "." in path:
+        # 前缀通配：api_keys.announce -> api_keys.*
+        cands.append(wildcard.rsplit(".", 1)[0] + ".*")
+    entry = None
+    for cand in cands:
+        if cand in meta:
+            entry = meta[cand]
+            break
+    if entry is None:
+        return path, ""
+    label = entry.get("label")
+    if isinstance(label, dict):
+        label = label.get(LANG) or label.get("zh") or path
+    label = (label or path).format(i=(index + 1) if index is not None else 0,
+                                   k=path.split(".")[-1])
+    desc = entry.get("desc")
+    if isinstance(desc, dict):
+        desc = desc.get(LANG) or desc.get("zh") or ""
+    return label, desc or ""
+
+
+def _example_value(save_path, path):
+    """从 example 文件取同名路径的默认值；取不到返回 None。"""
+    ex = (CONFIG_EXAMPLE if os.path.basename(save_path) == "config.json"
+          else KEYS_EXAMPLE)
+    data = load_json(ex, default=None)
+    if data is None:
+        return None
+    try:
+        return get_path(data, path)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _addable_keys(file_key, path, node):
+    """语义表中当前节点下可添加（尚不存在）的子键 [(key, label, desc)]。"""
+    meta = load_meta().get(file_key, {})
+    prefix = path + "." if path else ""
+    out = []
+    seen = set()
+    for mp, entry in meta.items():
+        if mp == "_comment" or mp == path or not mp.startswith(prefix):
+            continue
+        rest = mp[len(prefix):]
+        if "*" in rest or "." in rest:
+            continue
+        if rest in node or rest in seen:
+            continue
+        seen.add(rest)
+        label = entry.get("label")
+        if isinstance(label, dict):
+            label = label.get(LANG) or label.get("zh") or mp
+        desc = entry.get("desc")
+        if isinstance(desc, dict):
+            desc = desc.get(LANG) or desc.get("zh") or ""
+        out.append((rest, label or mp, desc or ""))
+    return sorted(out)
+
+
+def _prompt_add_value(save_path, child_path, input_fn):
+    """添加新键时询问值：优先用 example 文件同名路径作默认。"""
+    example = _example_value(save_path, child_path)
+    if example is not None:
+        shown = format_for_display(example, child_path)
+        hint = ("%s（回车用示例值 %s）" % (t("add_value"), shown)
+                if LANG == "zh" else
+                "%s (Enter for example %s)" % (t("add_value"), shown))
+    else:
+        hint = t("add_value")
+    raw = ask(hint, "", input_fn=input_fn)
+    if raw == "" and example is not None:
+        return example
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return raw
+
 LANG = "zh"
 
 TEXT = {
@@ -48,6 +149,7 @@ TEXT = {
         "deps_fail": "依赖安装失败，请检查网络或手动安装。",
         "config_exists": "config.json 已存在，保留现有配置（可用编辑器修改）。",
         "config_created": "已生成 config.json: {path}",
+        "ask_add_config_key": "是否添加配置项「{label}」？",
         "ask_server_name": "服务器名称 deploy.server_name",
         "ask_rate_ip": "每分钟 IP 限流次数",
         "ask_rate_user": "每分钟用户名限流次数",
@@ -98,6 +200,7 @@ TEXT = {
         "file_created": "已创建: {path}",
         "saved": "已保存: {path}",
         "editor_hint": "输入项目编号进行编辑；a 添加；d 删除；0 返回。",
+        "no_addable_keys": "当前节点没有可添加的键。",
         "add_key_name": " new 键名",
         "add_value": "新值（JSON 或普通文本）",
         "add_item_value": "新条目（JSON 对象）",
@@ -129,6 +232,7 @@ TEXT = {
         "deps_fail": "Dependency installation failed. Check network or install manually.",
         "config_exists": "config.json exists; keeping current config (edit it later with the editor).",
         "config_created": "Created config.json: {path}",
+        "ask_add_config_key": "Add config item \"{label}\"?",
         "ask_server_name": "Server name deploy.server_name",
         "ask_rate_ip": "Rate limit per IP per minute",
         "ask_rate_user": "Rate limit per username per minute",
@@ -179,6 +283,7 @@ TEXT = {
         "file_created": "Created: {path}",
         "saved": "Saved: {path}",
         "editor_hint": "Enter item number to edit; a to add; d to delete; 0 to go back.",
+        "no_addable_keys": "No addable keys at this node.",
         "add_key_name": " new key name",
         "add_value": "New value (JSON or plain text)",
         "add_item_value": "New item (JSON object)",
@@ -242,6 +347,7 @@ def default_config():
     cfg.setdefault("captcha_fixed", "")
     cfg.setdefault("api_keys", {})
     cfg.setdefault("searxng_url", "http://127.0.0.1:8888")
+    cfg.setdefault("servers", {})
     cfg.setdefault("deploy", {"server_name": "official", "extra_html": ""})
     return cfg
 
@@ -773,6 +879,49 @@ def prompt_gunicorn_config(repo_dir=BASE_DIR, input_fn=input):
     return guni
 
 
+def _init_config_data(input_fn=input):
+    """按语义表逐项询问是否添加配置项，返回用户选择的配置 dict。"""
+    example = default_config()
+    cfg = {}
+    meta = load_meta().get("config.json", {})
+    meta_keys = [k for k, v in meta.items()
+                 if isinstance(v, dict) and k != "_comment" and "." not in k]
+    for key in meta_keys:
+        label, desc = meta_for("config.json", key)
+        print("  %s" % label)
+        if desc:
+            print("     %s" % desc)
+        if not ask_yes_no(t("ask_add_config_key", label=label), True,
+                          input_fn=input_fn):
+            continue
+        if key == "deploy":
+            base = example.get("deploy") or {}
+            val = dict(base)
+            val["server_name"] = ask(
+                t("ask_server_name"), val.get("server_name", "official"),
+                input_fn=input_fn)
+        elif key == "rate_limit":
+            base = example.get("rate_limit") or {}
+            val = {
+                "ip_per_minute": ask_int(
+                    t("ask_rate_ip"), base.get("ip_per_minute", 120),
+                    input_fn=input_fn),
+                "user_per_minute": ask_int(
+                    t("ask_rate_user"), base.get("user_per_minute", 60),
+                    input_fn=input_fn),
+            }
+        elif key == "api_keys":
+            val = {}
+            if ask_yes_no(t("ask_gen_announce"), True, input_fn=input_fn):
+                val["announce"] = secrets.token_hex(24)
+            if ask_yes_no(t("ask_gen_feedback"), True, input_fn=input_fn):
+                val["feedback"] = secrets.token_hex(24)
+        else:
+            val = json.loads(json.dumps(example.get(key)))
+        cfg[key] = val
+    return cfg
+
+
 def init_flow(base_dir=BASE_DIR, input_fn=input, run_systemctl=True):
     print(t("init_title"))
     data_dir = os.path.join(base_dir, "data")
@@ -787,21 +936,7 @@ def init_flow(base_dir=BASE_DIR, input_fn=input, run_systemctl=True):
     if os.path.exists(config_path):
         print(t("config_exists"))
     else:
-        cfg = default_config()
-        name = ask(t("ask_server_name"),
-                   cfg["deploy"].get("server_name", "official"), input_fn=input_fn)
-        cfg["deploy"]["server_name"] = name
-        cfg["rate_limit"]["ip_per_minute"] = ask_int(
-            t("ask_rate_ip"), cfg["rate_limit"].get("ip_per_minute", 120),
-            input_fn=input_fn)
-        cfg["rate_limit"]["user_per_minute"] = ask_int(
-            t("ask_rate_user"), cfg["rate_limit"].get("user_per_minute", 60),
-            input_fn=input_fn)
-        api_keys = cfg.setdefault("api_keys", {})
-        if ask_yes_no(t("ask_gen_announce"), True, input_fn=input_fn):
-            api_keys["announce"] = secrets.token_hex(24)
-        if ask_yes_no(t("ask_gen_feedback"), True, input_fn=input_fn):
-            api_keys["feedback"] = secrets.token_hex(24)
+        cfg = _init_config_data(input_fn=input_fn)
         create_config(config_path, cfg)
         print(t("config_created", path=config_path))
 
@@ -864,7 +999,13 @@ def init_flow(base_dir=BASE_DIR, input_fn=input, run_systemctl=True):
 
 # ---- 交互式配置编辑器 ----
 
-def _show_children(node, path):
+def _file_key(save_path):
+    name = os.path.basename(save_path)
+    return name if name == "config.json" else "data/" + name
+
+
+def _show_children(node, path, save_path):
+    file_key = _file_key(save_path)
     items = []
     if isinstance(node, dict):
         items = list(node.items())
@@ -872,8 +1013,11 @@ def _show_children(node, path):
         items = list(enumerate(node))
     for i, (key, val) in enumerate(items, 1):
         p = "%s.%s" % (path, key) if path else str(key)
-        print("  %d) %s = %s" % (i, p if path == "" else key,
-                                 format_for_display(val, p)))
+        label, desc = meta_for(file_key, p)
+        name = label if label != p else str(key)
+        print("  %d) %s = %s" % (i, name, format_for_display(val, p)))
+        if desc:
+            print("     %s" % desc)
     return items
 
 
@@ -881,7 +1025,7 @@ def edit_node(root, save_path, node, path, input_fn=input):
     """递归编辑一个 dict / list-of-dicts 节点，改动即时原子保存。"""
     if isinstance(node, dict):
         while True:
-            items = _show_children(node, path)
+            items = _show_children(node, path, save_path)
             print(t("editor_hint"))
             print("  0) " + t("back").split(") ", 1)[-1])
             try:
@@ -892,22 +1036,40 @@ def edit_node(root, save_path, node, path, input_fn=input):
             if choice == "0":
                 return
             if choice.lower() == "a":
-                key = ask(t("add_key_name").strip(), "", input_fn=input_fn)
-                if not key:
+                cands = _addable_keys(_file_key(save_path), path, node)
+                if not cands:
+                    print(t("no_addable_keys"))
                     continue
-                raw = ask(t("add_value"), "", input_fn=input_fn)
+                for i, (ck, label, cdesc) in enumerate(cands, 1):
+                    print("  %d) %s" % (i, label))
+                    if cdesc:
+                        print("     %s" % cdesc)
                 try:
-                    val = json.loads(raw)
-                except (ValueError, TypeError):
-                    val = raw
-                node[key] = val
+                    ci = int(input_fn(t("choice")).strip()) - 1
+                    if ci < 0 or ci >= len(cands):
+                        continue
+                except (ValueError, EOFError, KeyboardInterrupt):
+                    print()
+                    continue
+                key, _, _ = cands[ci]
+                node[key] = _prompt_add_value(save_path,
+                                              "%s.%s" % (path, key) if path
+                                              else key, input_fn)
                 save_json_atomic(save_path, root)
                 print(t("saved", path=save_path))
                 continue
             if choice.lower() == "d":
-                key = ask(t("delete_key"), "", input_fn=input_fn)
-                if key in node and ask_yes_no(t("delete_confirm"), False,
-                                              input_fn=input_fn):
+                raw = ask(t("delete_key"), "", input_fn=input_fn)
+                key = raw if raw in node else None
+                if key is None:
+                    try:
+                        di = int(raw) - 1
+                        if 0 <= di < len(items):
+                            key = items[di][0]
+                    except ValueError:
+                        pass
+                if key is not None and ask_yes_no(
+                        t("delete_confirm"), False, input_fn=input_fn):
                     del node[key]
                     save_json_atomic(save_path, root)
                     print(t("saved", path=save_path))
@@ -938,9 +1100,15 @@ def edit_node(root, save_path, node, path, input_fn=input):
 
 def _edit_value(root, save_path, parent, key, path, current, input_fn=input):
     shown = format_for_display(current, path)
-    raw = ask("%s（当前: %s）" % (t("edit_new_value"), shown)
+    label, desc = meta_for(_file_key(save_path), path)
+    head = t("edit_new_value")
+    if label != path:
+        head = "%s [%s]" % (head, label)
+    if desc:
+        head = "%s\n     %s" % (head, desc)
+    raw = ask("%s（当前: %s）" % (head, shown)
               if LANG == "zh" else
-              "%s (current: %s)" % (t("edit_new_value"), shown),
+              "%s (current: %s)" % (head, shown),
               "", input_fn=input_fn)
     if raw == "":
         return
@@ -957,10 +1125,15 @@ def _edit_value(root, save_path, parent, key, path, current, input_fn=input):
 def edit_list(root, save_path, parent, key, path, input_fn=input):
     """编辑 dict 列表（如 free_groups）：进入条目、追加或删除条目。"""
     items = parent[key]
+    file_key = _file_key(save_path)
     while True:
         for i, val in enumerate(items, 1):
             p = "%s.%d" % (path, i - 1)
-            print("  %d) [%d] = %s" % (i, i - 1, format_for_display(val, p)))
+            label, desc = meta_for(file_key, p)
+            print("  %d) [%d] %s = %s" % (i, i - 1, label,
+                                         format_for_display(val, p)))
+            if desc:
+                print("     %s" % desc)
         print(t("editor_hint"))
         print("  0) " + t("back").split(") ", 1)[-1])
         try:

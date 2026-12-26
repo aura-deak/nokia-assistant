@@ -1,5 +1,6 @@
 flask
 gunicorn
+pygomoku
 requests
 beautifulsoup4
 easy-captcha-python

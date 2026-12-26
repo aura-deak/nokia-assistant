@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}字符容纳宽度 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>字符容纳宽度测试</h2>
+<p>当前一行字符数: <b>{{ n }}</b></p>
+<p>[<a href="/test/width?n={{ n + 1 }}">+1</a>] [<a href="/test/width?n={{ n + 10 }}">+10</a>] [<a href="/test/width?n={{ n - 1 }}">-1</a>] [<a href="/test/width?n={{ n - 10 if n > 10 else 1 }}">-10</a>]</p>
+<hr>
+<p>{{ 'x' * n }}</p>
+<hr>
+<p>调整到下面一行「恰好不换行」（加大一个就换行、减小一个就不换行）时，该数字就是你的浏览器一行能容纳的字符数。测出来后到「五子棋」页填入作为棋盘大小。</p>
+<p>[<a href="/test">返回测试</a>]</p>
+{% endblock %}

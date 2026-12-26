@@ -34,6 +34,7 @@ pydantic: MIT
 pydantic-ai-slim: MIT
 pydantic-graph: MIT
 pydantic_core: MIT
+pygomoku: MIT
 regex: Apache-2.0 AND CNRI-Python
 requests: Apache-2.0
 sniffio: MIT OR Apache-2.0

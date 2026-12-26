@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}HTML5/CSS3 能力 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>HTML5 与 CSS3 能力对照</h2>
+<p>你的 User-Agent:<br>{{ ua }}</p>
+<p>逐项查看下方元素显示是否正常，判断你的浏览器支持情况。</p>
+
+<h3>HTML5 元素</h3>
+<p>1. details 折叠（能展开「点我」即支持）:<br>
+<details><summary>点我</summary>折叠内容已展开。</details></p>
+<p>2. progress 进度条（可见即支持）:<br>
+<progress value="6" max="10">60%</progress></p>
+<p>3. input type=number（出现数字输入框即支持）:
+<input type="number" value="5"></p>
+<p>4. input type=date（出现日期控件即支持）:
+<input type="date" value="2026-01-01"></p>
+<p>5. input type=color（出现颜色选择即支持）:
+<input type="color" value="#336699"></p>
+<p>6. input type=range（出现滑块即支持）:
+<input type="range" min="0" max="10" value="5"></p>
+<p>7. audio（出现播放器或提示不支持即有结论）:<br>
+<audio controls></audio></p>
+<p>8. video（出现播放器或提示不支持即有结论）:<br>
+<video controls width="160" height="120"></video></p>
+<p>9. canvas（方块内出现图案即支持）:<br>
+<canvas width="80" height="40">不支持</canvas></p>
+<p>10. svg（出现圆形即支持）:<br>
+<svg width="80" height="40"><circle cx="40" cy="20" r="15" fill="#336699"></circle></svg></p>
+
+<h3>CSS3 内联样式</h3>
+<p>11. border-radius（方块四角变圆即支持）:
+<span style="display:inline-block;width:40px;height:20px;background-color:#336699;border-radius:8px;">&nbsp;</span></p>
+<p>12. rgba 半透明（方块颜色变浅即支持）:
+<span style="display:inline-block;width:40px;height:20px;background-color:rgba(51,102,153,0.4);">&nbsp;</span></p>
+<p>13. box-shadow（方块下方有阴影即支持）:
+<span style="display:inline-block;width:40px;height:20px;background-color:#336699;box-shadow:4px 4px 4px #999999;">&nbsp;</span></p>
+<p>14. linear-gradient（方块从深到浅渐变即支持）:
+<span style="display:inline-block;width:40px;height:20px;background-image:linear-gradient(#336699,#99C7FF);">&nbsp;</span></p>
+<p>15. transform 旋转（方块倾斜 15 度即支持）:
+<span style="display:inline-block;width:40px;height:20px;background-color:#336699;transform:rotate(15deg);">&nbsp;</span></p>
+<p>16. transition（此处无法静态展示，需交互环境，功能机多半不支持）:
+<span style="display:inline-block;width:40px;height:20px;background-color:#336699;transition:width 1s;">&nbsp;</span></p>
+
+<p>[<a href="/test">返回测试</a>]</p>
+{% endblock %}

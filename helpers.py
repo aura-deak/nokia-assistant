@@ -9,6 +9,18 @@ from flask import session, redirect, url_for, render_template, request
 from markupsafe import Markup, escape
 
 
+def client_ip():
+    """取访客 IP；本机经 Cloudflare 隧道时取真实访客地址。"""
+    ip = request.remote_addr or "?"
+    if ip in ("127.0.0.1", "::1"):
+        fwd = (request.headers.get("CF-Connecting-IP")
+               or (request.headers.get("X-Forwarded-For") or "").split(",")[0])
+        fwd = (fwd or "").strip()[:64]
+        if fwd:
+            ip = fwd
+    return ip
+
+
 def now_str():
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -22,14 +34,29 @@ def current_user():
 
 
 def login_user(user_id, username):
+    """登录：写会话并落一行 sessions 表（会话标识持久化，便于审计与统计）。"""
+    import sqlite3
+    from db import DB_PATH
+    sid = secrets.token_hex(16)
     session["uid"] = user_id
     session["uname"] = username
+    session["sid"] = sid
     session.permanent = True
+    try:
+        con = sqlite3.connect(DB_PATH)
+        con.execute(
+            "INSERT INTO sessions(sid,user_id,username,created_at) VALUES(?,?,?,?)",
+            (sid, user_id, username, now_str()))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
 
 
 def logout_user():
     session.pop("uid", None)
     session.pop("uname", None)
+    session.pop("sid", None)
 
 
 def guest_key():
@@ -52,7 +79,8 @@ NAV_FUNCS = [
     ("dict", "词典", "/dict"),
     ("weather", "天气", "/weather"),
     ("rss", "RSS", "/rss"),
-    ("game", "游戏", "/game"),
+    ("game", "五子棋", "/game"),
+    ("test", "测试", "/test"),
 ]
 
 
@@ -86,6 +114,21 @@ def load_admins():
 
 def is_admin(username):
     return username in load_admins()
+
+
+def load_servers():
+    """读取 config.json 的 servers 节（名称→URL 键值对），每次调用重读。
+    用于「服务器与节点列表」页与底部链接。"""
+    try:
+        with open(CONFIG_PATH, "rb") as f:
+            cfg = json.loads(f.read().decode("utf-8"))
+        servers = cfg.get("servers")
+        if isinstance(servers, dict):
+            return {str(k): str(v) for k, v in servers.items()
+                    if isinstance(v, str) and v.strip()}
+    except (OSError, ValueError):
+        pass
+    return {}
 
 
 def api_key(name):

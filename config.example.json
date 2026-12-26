@@ -1,6 +1,11 @@
 {
-  "privileged_users": ["示例用户名"],
-  "rate_limit": {"ip_per_minute": 120, "user_per_minute": 60},
+  "privileged_users": [
+    "示例用户名"
+  ],
+  "rate_limit": {
+    "ip_per_minute": 120,
+    "user_per_minute": 60
+  },
   "captcha_fixed": "",
   "browse": {
     "respect_robots": true,
@@ -9,13 +14,28 @@
     "robots_ua": "NokiaAssistantProxy",
     "block_self": true,
     "ssrf_guard": true,
-    "ssrf_ports": [80, 443, 8080],
+    "ssrf_ports": [
+      80,
+      443,
+      8080
+    ],
     "ssrf_proxy": true,
     "ssrf_fake_ip": true
   },
   "searxng_url": "http://127.0.0.1:8888",
+  "servers": {
+    "Official-cnFRP": "https://cn.example.com/",
+    "Official-globalFRP": "https://global.example.com/"
+  },
   "deploy": {
     "server_name": "official",
     "extra_html": "<p>特别感谢 <a href=\"https://frp.starryfrp.com/\">StarryFRP</a>。</p>"
+  },
+  "test_size": {
+    "max_kb": 5120,
+    "gap_seconds": 600,
+    "daily_runs": 1,
+    "ip_per_minute": 30,
+    "cache_seconds": 86400
   }
 }

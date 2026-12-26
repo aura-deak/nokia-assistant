@@ -104,6 +104,19 @@ CREATE TABLE IF NOT EXISTS nav_prefs (
     user_id INTEGER PRIMARY KEY,
     hidden TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS sessions (
+    sid TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    username TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS size_test_runs (
+    user_id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    runs INTEGER NOT NULL DEFAULT 0,
+    last_ts REAL NOT NULL DEFAULT 0,
+    ended INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

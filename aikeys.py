@@ -1,5 +1,6 @@
 """模型分层：
-- 免费模型（radeon / NVIDIA NIM）：所有人可用，含未登录游客；
+- 免费模型（free_groups）：所有人可用，含未登录游客；组顺序与默认组
+  完全由 data/api_keys.json 配置决定（default:true 的组排最前）；
 - 本地聚合 magpie（127.0.0.1:1234）：特权用户（config.json）可用；
 - 个人接口：登录用户在 AI 设置里自行配置。
 密钥保存在 data/api_keys.json（已在 .gitignore 中，不入 git）。"""
@@ -38,15 +39,16 @@ def _magpie():
 
 
 def _free_options():
-    """免费组模型选项，NVIDIA NIM 组排最前并作为默认。"""
+    """免费组模型选项。组的先后顺序完全由配置决定：标了 default:true 的组
+    排最前（作为默认模型来源），其余按 api_keys.json 文件顺序。"""
     out = []
-    for g in _free_groups():
-        is_nv = "nvidia" in (g.get("name") or "").lower() or \
-            "nvidia" in (g.get("base_url") or "").lower()
+    for i, g in enumerate(_free_groups()):
+        is_default = bool(g.get("default"))
         for m in (g.get("models") or []):
-            out.append((is_nv, "free:" + m, "免费·" + m))
-    out.sort(key=lambda t: not t[0])       # nvidia 组在前，其余保持原顺序
-    return [(v, l) for _, v, l in out]
+            out.append((is_default, i, "free:" + m, "免费·" + m))
+    # default 组在前（组间保持文件顺序），其余按文件顺序
+    out.sort(key=lambda t: (not t[0], t[1]))
+    return [(v, l) for _, _, v, l in out]
 
 
 def _magpie_options():
@@ -55,11 +57,12 @@ def _magpie_options():
 
 def _options_with_preferred(user, personal_model, preferred):
     """可用模型选项 [(value,label)]；preferred 是上次所用模型，有效则置顶并默认选中。
-    默认优先级：上次所用 > 个人接口 > NVIDIA 免费模型（无 nvidia 组时退回第一项）。"""
+    默认优先级：上次所用 > 个人接口 > 免费模型（default:true 的组排最前，
+    无标记时取文件顺序第一项）。"""
     opts = []
     if user and personal_model:
         opts.append(("personal", "我的接口·" + personal_model))
-    opts.extend(_free_options())       # NVIDIA 组已在免费组内排最前
+    opts.extend(_free_options())       # default 组已在免费组内排最前
     if user and is_privileged(user["username"]):
         opts.extend(_magpie_options())
     default = opts[0][0] if opts else None

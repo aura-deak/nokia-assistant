@@ -46,6 +46,13 @@ def _allow(key, limit):
     return ok
 
 
+def allow(key, limit):
+    """通用额外限流桶：60 秒滑动窗口内同一 key 最多 limit 次。"""
+    if not isinstance(limit, int) or limit <= 0:
+        return True
+    return _allow(str(key), limit)
+
+
 def check(ip, username=None):
     """返回 (ok, 超限维度)；ip 先于用户名检查，维度为 'ip' 或 'user'。"""
     lim = _limits()

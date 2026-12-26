@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}页面大小上限 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>页面大小上限测试</h2>
+<p>当前页面大小约 <b>{{ kb }} KB</b></p>
+{% if capped %}<p>已达本测试页上限 {{ max_kb }} KB。</p>{% endif %}
+{% if ended %}<p>本次测试已结束（达到上限），明天可再测。</p>{% endif %}
+<p>每个账号每天可测 {{ daily_runs }} 次，相邻请求间隔超过 {{ gap_minutes }} 分钟视为本次测试结束。</p>
+<p>[<a href="/test/size?kb={{ kb + 1000 }}">+1000K</a>] [<a href="/test/size?kb={{ kb + 100 }}">+100K</a>] [<a href="/test/size?kb={{ kb + 10 }}">+10K</a>] [<a href="/test/size?kb={{ kb - 10 if kb > 10 else 1 }}">-10K</a>] [<a href="/test/size?kb={{ kb - 100 if kb > 100 else 1 }}">-100K</a>] [<a href="/test/size?kb={{ kb - 1000 if kb > 1000 else 1 }}">-1000K</a>]</p>
+<hr>
+<p>如果页面能完整加载（下方能看到结尾标记 END-OF-TEST），说明浏览器能处理当前大小；继续加大直到无法加载为止，上一个能加载的大小就是上限。</p>
+<p>END-OF-TEST</p>
+<hr>
+<p>{{ body }}</p>
+{% endblock %}

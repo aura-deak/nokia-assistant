@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}服务器与节点列表 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>服务器与节点列表</h2>
+{% if servers %}
+{% for name, url in servers.items() %}
+<p><a href="{{ url }}">{{ name }}</a></p>
+{% endfor %}
+{% else %}
+<p>暂未配置服务器列表（config.json 的 servers 节）。</p>
+{% endif %}
+{% endblock %}
