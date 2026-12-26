@@ -117,6 +117,25 @@ CREATE TABLE IF NOT EXISTS size_test_runs (
     last_ts REAL NOT NULL DEFAULT 0,
     ended INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS server_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'new',
+    target_url TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT '',
+    browse_policy TEXT NOT NULL DEFAULT '',
+    config_note TEXT NOT NULL DEFAULT '',
+    desc TEXT NOT NULL DEFAULT '',
+    username TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sync_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
 """
 
 

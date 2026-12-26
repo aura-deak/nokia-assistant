@@ -159,14 +159,64 @@
         "en": "SearXNG JSON API used by built-in search"
       }
     },
-    "servers": {
+    "sync": {
       "label": {
-        "zh": "服务器与节点列表",
-        "en": "Servers and nodes"
+        "zh": "列表分发与同步",
+        "en": "List distribution & sync"
       },
       "desc": {
-        "zh": "名称→URL，显示在 /servers 页",
-        "en": "Name→URL pairs shown on /servers"
+        "zh": "服务器与节点列表的申请、对外分发与每日同步（角色配置见 README）",
+        "en": "Applications, distribution and daily sync for the server list (roles: see README)"
+      }
+    },
+    "sync.sync_paused": {
+      "label": {
+        "zh": "暂停同步",
+        "en": "Pause sync"
+      },
+      "desc": {
+        "zh": "镜像暂停拉取，保留上游地址与当前列表",
+        "en": "Pause pulling; keep upstream URL and current list"
+      }
+    },
+    "sync.syncable": {
+      "label": {
+        "zh": "开放同步接口",
+        "en": "Expose sync API"
+      },
+      "desc": {
+        "zh": "允许其他服务器从本机拉取列表（/api/servers/sync）",
+        "en": "Allow others to pull the list from this server"
+      }
+    },
+    "sync.sync_url": {
+      "label": {
+        "zh": "同步源地址",
+        "en": "Sync source URL"
+      },
+      "desc": {
+        "zh": "上游基址；为空表示本机维护列表（主服务器/独立实例）",
+        "en": "Upstream base URL; empty = this server maintains the list"
+      }
+    },
+    "sync.accept_applications": {
+      "label": {
+        "zh": "接受服务器申请",
+        "en": "Accept applications"
+      },
+      "desc": {
+        "zh": "仅 sync_url 为空且开放同步时有效；镜像上忽略",
+        "en": "Only effective with empty sync_url and syncable; ignored on mirrors"
+      }
+    },
+    "sync.local_url": {
+      "label": {
+        "zh": "本机公网地址列表",
+        "en": "Public local URLs"
+      },
+      "desc": {
+        "zh": "本机对外基址列表，用于防自拉与环路检测",
+        "en": "Public base URLs of this server, used for loop detection"
       }
     },
     "deploy": {

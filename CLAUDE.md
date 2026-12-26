@@ -41,6 +41,7 @@ db.py         SQLite
 quota.py      账号容量（10MB 三功能共享）
 helpers.py    登录态、提示页等公共函数
 about.py      关于页（版本号 + GPLv3 链接 + LICENSES 列表）
+servers.py    服务器与节点列表（data/servers.json、申请/审核、/api/servers/sync、每日随机同步）
 templates/    纯 HTML 模板
 tools/        gen_licenses.py 生成依赖许可证清单
 tests/        端到端测试与 mock 服务
@@ -85,7 +86,7 @@ app.py 里另有 `/admin/stats` 用户统计页：限流中间件对登录用户
 - AI 免费组顺序与默认组完全由 `data/api_keys.json` 决定：组可标 `default: true`，排最前并作默认模型；代码不再按名字判断 NVIDIA 等厂商。
 - 五子棋（`game.py`，替换原 52 周奋斗）：机器走棋用 `pygomoku`（AlphaBeta 启发式，按子模块导入绕过其 pygame 顶层依赖），棋盘不可变风格使用（每步 `dataclasses.replace` 复制）；会话只存 JSON 状态（size/moves/first/winner），每请求按落子序列重放棋盘。棋盘渲染为 HTML 表格，空格是链接（`-` 空 / `0` 用户 / `x` 机器），先手随机；棋盘大小由用户填入 `/test/width` 测出的字符容纳数（8-25，小于 8 拒绝开局）。
 - 浏览器能力测试页（`devtools.py`，`/test`，进底栏导航）：HTML5/CSS3 人工对照清单、字符容纳宽度（+1/+10/-1/-10 调到恰好不换行）、页面大小上限（初始化时生成一次随机文本文件 `data/test_random.txt`（约 max_kb 大小，base64 抗压缩），后续读文件；按钮 +1000K/+100K/+10K/-10K/-100K/-1000K）。**`/test/size` 是全站 8KB 单页上限的唯一豁免**；且**仅限登录用户**、每用户每天限测 `daily_runs` 次（达到上限或相邻请求间隔超过 `gap_seconds` 视为本次测试结束）、按 IP 限流 `ip_per_minute`、成功响应允许缓存（`Cache-Control: public, max-age=cache_seconds`，不走全局 no-store）。参数全部在 `config.json` 的 `test_size` 节（热读，缺省 5120/600/1/30/86400），记录表 `size_test_runs`。
-- 服务器与节点列表：`config.json` 的 `servers` 节（名称→URL 键值对，热读，`helpers.load_servers()`），页面 `/servers`（挂 `about.py`）；底部导航所有页面（含登录页）都带「服务器与节点列表」链接。
+- 服务器与节点列表：列表唯一来源 `data/servers.json`（条目含 `name/url/role/desc`，`servers.py` 原子读写；旧 `config.json` `servers` 节首次加载自动迁移并废弃）。`/servers` 顶部有「申请新服务器」（仅 `accept_enabled()` 时受理，登录用户提交，支持新登记/更改已有信息，含角色/浏览策略/配置说明/简介）与「数据迁移指南」（`/servers/migrate`）；列表显示每条角色；管理员 `/servers/admin` 审核（同意写/改列表、拒绝不写）与「立即同步」。列表分发为拥护式（软中心式）架构：`config.json` 的 `sync` 节（热读，蛇形键：`sync_paused`/`syncable`/`sync_url`/`accept_applications`/`local_url`），角色表写进 README 文档供服主对照（standalone/root/root_readonly/mirror_distributor/mirror_consumer/mirror_paused），代码按语义行事；`syncable` 的服务器提供 `GET /api/servers/sync?source=`，请求带自身基址、接收方发现 source 是本机 `local_url` 拒绝，响应带本机同步源地址、请求方发现是自身拒绝（防自拉/环路）；后台 daemon 线程每天随机时间（`sync_state.day_plan` 同日复用）拉取上游并校验（合法 JSON、非空列表、条目字段/角色/URL 限长）后覆盖，失败保留旧列表；所有服务器视为不可信，页面提示审核仅核对登记信息不保证后端安全；页脚显示「服务器名称（版本号）」（`helpers.site_identity()` 上下文处理器注入 `site_name`/`version`，替掉作者名）。
 - 会话加固（防功能机/网关随机掉登录）：`SESSION_REFRESH_EACH_REQUEST=True` 每次请求续期 30 天 cookie；所有响应加 `Vary: Cookie` 防网关按 URL 复用缓存页；登录落 `sessions` 表（`sid`/`user_id`/`username`）供审计。
 
 ## 介绍视频

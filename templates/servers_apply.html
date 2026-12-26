@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}申请服务器登记 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>申请服务器登记</h2>
+<p>审核只核对登记信息，不保证后端安全。请如实填写部署配置，方便其他服主参考。</p>
+<form method="post" action="/servers/apply">
+<p>申请类型：<select name="kind">
+<option value="new"{% if kind == 'new' %} selected{% endif %}>新登记</option>
+<option value="update"{% if kind == 'update' %} selected{% endif %}>更改已有信息</option>
+</select></p>
+<p>要更改的服务器（仅更改时选）：<select name="target_url">
+<option value="">（不更改）</option>
+{% for s in servers %}<option value="{{ s.url }}">{{ s.name }}</option>{% endfor %}
+</select></p>
+<p>名称：<input type="text" name="name" maxlength="64"></p>
+<p>URL：<input type="text" name="url" maxlength="256"></p>
+<p>角色：<select name="role">
+<option value="">（更改时留空表示不改）</option>
+{% for key, label in roles.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+</select></p>
+<p>浏览策略：<select name="browse_policy">
+<option value="">（更改时留空表示不改）</option>
+{% for key, label in policies.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+</select></p>
+<p>配置说明（端口白名单、限流等）：<br><textarea name="config_note" rows="3" cols="28"></textarea></p>
+<p>简介：<br><textarea name="desc" rows="3" cols="28"></textarea></p>
+<p><input type="submit" value="提交申请"></p>
+</form>
+<p>[<a href="/servers">返回服务器列表</a>]</p>
+{% endblock %}

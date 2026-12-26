@@ -102,9 +102,46 @@
 <details>
 <summary><b>服务器与节点列表</b>（<code>/servers</code>）</summary>
 
-所有页面（含登录页）底部都有「服务器与节点列表」链接。列表内容来自 `config.json` 的 `servers` 节（名称→URL 键值对，热读），部署者可按需配置多个入口（如国内/境外线路）。
+所有页面（含登录页）底部都有「服务器与节点列表」链接。列表唯一来源是 `data/servers.json`（每条含名称、URL、角色、简介；旧版 `config.json` 的 `servers` 节会在首次加载时自动迁移）。
+
+页面顶部有「申请新服务器」（仅受理申请的服务器显示）与「数据迁移指南」链接。登录用户可提交新登记或申请更改已有信息（填名称、URL、角色、浏览策略、配置说明与简介），由当前服务器管理员在 `/servers/admin` 审核同意或拒绝。列表只代表各服主自行登记，审核仅核对登记信息、无法审核后端，不保证服务器安全。
 
 </details>
+
+## 服务器列表分发：拥护式（软中心式）架构
+
+诺基亚助手不设强制中心：每个部署都是独立实例，数据库与用户数据互不同步，只共享「服务器与节点列表」以帮助用户发现新服务器。**所有服主拥护同一台主服务器时分发效率最高**：主服务器汇总审核通过的登记并对外提供同步接口，其他服主把 `sync_url` 指向它（或指向与它同步的其他服务器）即可自动获得列表。主服务器只是事实上的中心，任何节点都可以自行成为主服务器/只读根，或成为镜像分发节点向上游同步并继续对外分发；即使主服务器下线，已有列表与各镜像也能继续工作。
+
+所有服务器一律视为不可信：列表与申请只保证是登记信息，无法确认服主是否善意或后端是否运行恶意程序。
+
+配置在 `config.json` 的 `sync` 节（热读，缺省为独立实例）：
+
+```json
+"sync": {
+  "sync_paused": false,
+  "syncable": false,
+  "sync_url": "",
+  "accept_applications": false,
+  "local_url": []
+}
+```
+
+| 角色 | `sync_url` | `sync_paused` | `syncable` | `accept_applications` | 说明 |
+|---|---|---|---|---|---|
+| standalone（独立实例） | 空 | 无意义 | false | false | 不接入分发体系，不拉取、不对外、不接申请 |
+| root（主服务器/独立根） | 空 | 无意义 | true | true | 自己维护列表、对外同步、受理新节点申请 |
+| root_readonly（只读根） | 空 | 无意义 | true | false | 对外分发预置列表但不接受申请 |
+| mirror_distributor（镜像分发节点） | 非空（上游） | false | true | false | 从上游同步并覆盖本地列表，同时允许其他节点同步自己 |
+| mirror_consumer（纯消费镜像） | 非空（上游） | false | false | false | 只从上游拉列表给自己用，不对外提供同步 |
+| mirror_paused（暂停同步的镜像） | 非空 | true | true/false | false | 暂停同步的状态（不是独立身份），保留上游地址与当前列表 |
+
+说明：
+
+- 角色只是给服主对照配置的语义，代码按同样的规则行事；`accept_applications` 只在 `sync_url` 为空且 `syncable` 为真时有效，镜像上会被忽略（否则结果会被同步覆盖）。
+- 同步接口：`GET /api/servers/sync?source=<请求方基址>`（仅 `syncable` 为真时可用），返回 `{"ok": true, "source": <本机同步源地址>, "servers": [...]}`。
+- 防自拉与环路：请求携带自身基址作为 `source`，接收方发现 `source` 等于本机 `local_url` 任一项即拒绝；快照响应带回本机的同步源地址，请求方发现响应 `source` 是本机地址（含上游互指）即拒绝覆盖。
+- 镜像每天在随机时间拉取 `{sync_url}/api/servers/sync` 并覆盖 `data/servers.json`；覆盖前校验响应是合法 JSON、列表非空且结构合法（名称、http/https URL、合法角色、简介限长）；任一校验失败保留旧列表。
+- 数据搬家：各服务器数据库不同步，换服请在旧服「设置 → 数据备份」下载 ZIP，到新服「设置 → 恢复」上传（含账号元数据与小说正文，不含明文接口密钥）；详见站内 `/servers/migrate`。
 
 ## 账号与安全
 
@@ -162,6 +199,13 @@ python3 deploy.py
   "deploy": {
     "server_name": "official",
     "extra_html": "<p>感谢 <a href=\"https://example.com/\">某某</a>。</p>"
+  },
+  "sync": {
+    "sync_paused": false,
+    "syncable": false,
+    "sync_url": "",
+    "accept_applications": false,
+    "local_url": []
   }
 }
 ```
@@ -171,7 +215,7 @@ python3 deploy.py
 - `rate_limit`：限流额度，缺哪项就用默认值。
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
 - `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告、`feedback` 供 `GET/DELETE /api/feedback` 拉取与删除反馈（GitHub Actions 用），不配即对应 API 一律 401。
-- `servers`：服务器与节点列表（名称→URL 键值对，热读），显示在 `/servers` 页，所有页面底部有入口链接；不配置则页面提示未配置。
+- `sync`：服务器列表分发与同步配置（`sync_paused`、`syncable`、`sync_url`、`accept_applications`、`local_url`），角色对照与同步协议见上文「服务器列表分发：拥护式（软中心式）架构」；旧版 `servers` 节已废弃，首次加载会迁移到 `data/servers.json`。
 - `deploy`：部署信息，显示在关于页的「部署信息」节，每次请求热读。`server_name` 为服务器名称（如 `official`）；`extra_html` 为拓展信息，按 HTML 原样输出（配置为本地可信内容），可放致谢、部署说明等。
 
 `data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表，可加 `"default": true` 把该组排到最前并作为默认模型（组顺序与默认完全由配置决定，代码不按厂商名判断）；`magpie` 是一组同样的字段。文件权限建议 600。

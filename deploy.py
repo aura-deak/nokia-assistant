@@ -347,7 +347,6 @@ def default_config():
     cfg.setdefault("captcha_fixed", "")
     cfg.setdefault("api_keys", {})
     cfg.setdefault("searxng_url", "http://127.0.0.1:8888")
-    cfg.setdefault("servers", {})
     cfg.setdefault("deploy", {"server_name": "official", "extra_html": ""})
     return cfg
 

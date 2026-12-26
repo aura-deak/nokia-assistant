@@ -23,10 +23,6 @@
     "ssrf_fake_ip": true
   },
   "searxng_url": "http://127.0.0.1:8888",
-  "servers": {
-    "Official-cnFRP": "https://cn.example.com/",
-    "Official-globalFRP": "https://global.example.com/"
-  },
   "deploy": {
     "server_name": "official",
     "extra_html": "<p>特别感谢 <a href=\"https://frp.starryfrp.com/\">StarryFRP</a>。</p>"
@@ -37,5 +33,12 @@
     "daily_runs": 1,
     "ip_per_minute": 30,
     "cache_seconds": 86400
+  },
+  "sync": {
+    "sync_paused": false,
+    "syncable": false,
+    "sync_url": "",
+    "accept_applications": false,
+    "local_url": []
   }
 }

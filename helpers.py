@@ -116,19 +116,23 @@ def is_admin(username):
     return username in load_admins()
 
 
-def load_servers():
-    """读取 config.json 的 servers 节（名称→URL 键值对），每次调用重读。
-    用于「服务器与节点列表」页与底部链接。"""
+def site_identity():
+    """页脚身份：部署名（deploy.server_name，缺省「诺基亚助手」）+ 版本号（.version）。"""
+    name = ""
     try:
         with open(CONFIG_PATH, "rb") as f:
             cfg = json.loads(f.read().decode("utf-8"))
-        servers = cfg.get("servers")
-        if isinstance(servers, dict):
-            return {str(k): str(v) for k, v in servers.items()
-                    if isinstance(v, str) and v.strip()}
+        d = cfg.get("deploy") if isinstance(cfg, dict) else None
+        if isinstance(d, dict) and isinstance(d.get("server_name"), str):
+            name = d["server_name"].strip()
     except (OSError, ValueError):
         pass
-    return {}
+    try:
+        from about import _version
+        version = _version()
+    except Exception:
+        version = "dev"
+    return {"site_name": name or "诺基亚助手", "version": version}
 
 
 def api_key(name):
@@ -191,3 +195,7 @@ def register_filters(app):
     from mdrender import render as render_markdown
     app.jinja_env.filters["nl2br"] = nl2br
     app.jinja_env.filters["md"] = render_markdown
+
+    @app.context_processor
+    def _inject_site_identity():
+        return site_identity()

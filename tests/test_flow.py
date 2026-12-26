@@ -110,12 +110,15 @@ CFG_PATH = os.path.join(BASE_DIR, "config.json")
 KEYS_PATH = os.path.join(BASE_DIR, "data", "api_keys.json")
 _orig_cfg = open(CFG_PATH, encoding="utf-8").read() if os.path.exists(CFG_PATH) else ""
 _orig_keys = open(KEYS_PATH, encoding="utf-8").read() if os.path.exists(KEYS_PATH) else ""
+SERVERS_PATH = os.path.join(BASE_DIR, "data", "servers.json")
+_orig_servers = open(SERVERS_PATH, encoding="utf-8").read() if os.path.exists(SERVERS_PATH) else None
 CAPTCHA_FIXED = "1234"
 
 
 def write_cfg(**kw):
     cfg = {"privileged_users": [], "captcha_fixed": CAPTCHA_FIXED,
            "rate_limit": {"ip_per_minute": 5000, "user_per_minute": 5000},
+           "sync": {"sync_paused": True},
            "deploy": {
                "server_name": "official",
                "extra_html": '<p>特别感谢 <a href="https://frp.starryfrp.com/">StarryFRP</a>。</p>'
@@ -2057,20 +2060,282 @@ _con_sz.execute("DELETE FROM size_test_runs WHERE user_id=?", (_uid_sz,))
 _con_sz.commit()
 _con_sz.close()
 
-# 服务器列表：写 servers 节后可见，未配置时也不 500
-write_cfg(servers={"测试节点A": "http://example.com/a"},
+# ---- 8c. 服务器列表：迁移 / 申请 / 审核 / 同步分发 ----
+import servers as _sv
+from http.server import BaseHTTPRequestHandler, HTTPServer as _HS
+
+_sync_holder = {}
+_sync_hits = []
+
+
+class _SyncSite(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        _sync_hits.append(self.path)
+        body = _sync_holder.get("body", b"{}")
+        self.send_response(_sync_holder.get("status", 200))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+_sync_srv = _HS(("127.0.0.1", 5803), _SyncSite)
+_th.Thread(target=_sync_srv.serve_forever, daemon=True).start()
+time.sleep(0.2)
+
+
+def _clear_sv_db():
+    _c = sqlite3.connect(DB_PATH)
+    _c.execute("DELETE FROM server_applications")
+    _c.execute("DELETE FROM sync_state")
+    _c.commit()
+    _c.close()
+
+
+_clear_sv_db()
+if os.path.exists(SERVERS_PATH):
+    os.unlink(SERVERS_PATH)
+write_cfg(servers={"旧节点": "http://example.com/old"})
+_lst = _sv.load_list()
+check("旧config服务器迁移为servers.json",
+      os.path.exists(SERVERS_PATH) and len(_lst) == 1
+      and _lst[0]["name"] == "旧节点"
+      and _lst[0]["url"] == "http://example.com/old", _lst)
+r = _tc.get("/servers")
+check("服务器列表页200", r.status_code == 200, r.status_code)
+r = _tc.get("/servers/migrate")
+check("数据迁移指南页200", r.status_code == 200, r.status_code)
+_si = import_helpers.site_identity()
+check("页脚身份返回名称与版本",
+      _si.get("site_name") == "official" and _si.get("version"),
+      _si)
+check("sync配置默认值",
+      _sv.sync_cfg()["syncable"] is False
+      and _sv.sync_cfg()["sync_url"] == "", _sv.sync_cfg())
+write_cfg(sync={"accept_applications": True, "syncable": False})
+check("未开分发时不接受申请", _sv.accept_enabled() is False, "")
+write_cfg(sync={"accept_applications": True, "syncable": True})
+check("根模式接受申请", _sv.accept_enabled() is True, "")
+write_cfg(sync={"accept_applications": True, "syncable": True,
+                "sync_url": "http://127.0.0.1:5803"})
+check("镜像模式忽略接受申请", _sv.accept_enabled() is False, "")
+
+# 申请提交需要登录
+r = requests.get(BASE + "/servers/apply", allow_redirects=False,
+                 proxies={"http": None, "https": None})
+check("申请页未登录重定向登录",
+      r.status_code == 302 and "/login" in r.headers.get("Location", ""),
+      r.status_code)
+write_cfg(sync={"accept_applications": False, "syncable": True},
           admin_users=[UNAME])
-check("load_servers读取键值对",
-      import_helpers.is_admin(UNAME)
-      and import_helpers.load_servers()
-      == {"测试节点A": "http://example.com/a"},
-      import_helpers.load_servers())
-r = s.get(BASE + "/servers")
-check("服务器列表页显示配置节点",
-      r.status_code == 200 and "测试节点A" in r.text, r.status_code)
-write_cfg(servers={})
-r = s.get(BASE + "/servers")
-check("服务器列表未配置不500", r.status_code == 200, r.status_code)
+r = _tc.post("/servers/apply", data={"kind": "new", "name": "不受理",
+                                     "url": "https://x.example.com",
+                                     "role": "root"})
+check("不接受申请时提交被拒", r.status_code == 403, r.status_code)
+write_cfg(sync={"accept_applications": True, "syncable": True},
+          admin_users=[UNAME])
+r = _tc.post("/servers/apply", data={
+    "kind": "new", "name": "新服务器A", "url": "https://a.example.com",
+    "role": "root", "browse_policy": "strict",
+    "config_note": "端口 80/443", "desc": "测试简介"})
+_aid_new = qv("SELECT id FROM server_applications WHERE status='pending' "
+              "ORDER BY id DESC LIMIT 1")
+_row_new = _sv._conn().execute(
+    "SELECT * FROM server_applications WHERE id=?", (_aid_new,)).fetchone()
+check("新登记申请落库pending",
+      r.status_code == 200 and _row_new is not None
+      and _row_new["kind"] == "new" and _row_new["role"] == "root"
+      and _row_new["browse_policy"] == "strict"
+      and _row_new["config_note"] == "端口 80/443"
+      and _row_new["username"] == UNAME,
+      dict(_row_new) if _row_new else None)
+r = _tc.post("/servers/apply", data={
+    "kind": "new", "name": "重复", "url": "https://a.example.com",
+    "role": "root"})
+check("重复pending申请被拒", r.status_code == 400, r.status_code)
+r = _tc.post("/servers/apply", data={"kind": "new", "name": "坏URL",
+                                     "url": "ftp://bad", "role": "root"})
+check("非法URL申请被拒", r.status_code == 400, r.status_code)
+r = _tc.post("/servers/apply", data={"kind": "new", "name": "坏角色",
+                                     "url": "https://b.example.com",
+                                     "role": "boss"})
+check("非法角色申请被拒", r.status_code == 400, r.status_code)
+r = _tc.post("/servers/apply", data={"kind": "new", "name": "x" * 65,
+                                     "url": "https://b.example.com",
+                                     "role": "root"})
+check("超长名称申请被拒", r.status_code == 400, r.status_code)
+r = _tc.post("/servers/apply", data={
+    "kind": "update", "target_url": "http://example.com/old",
+    "name": "改后名称", "role": "mirror_consumer"})
+_aid_upd = qv("SELECT id FROM server_applications WHERE kind='update' "
+              "ORDER BY id DESC LIMIT 1")
+check("更改信息申请落库",
+      r.status_code == 200 and _aid_upd is not None, r.status_code)
+r = _tc.post("/servers/apply", data={
+    "kind": "update", "target_url": "https://not-in-list.example.com",
+    "name": "改"})
+check("更改不存在的服务器被拒", r.status_code == 400, r.status_code)
+
+# 非管理员不能审核
+write_cfg(sync={"accept_applications": True, "syncable": True},
+          admin_users=[])
+_tc.post("/servers/applications/%d/approve" % _aid_new)
+check("非管理员不能同意申请",
+      qv("SELECT status FROM server_applications WHERE id=?", (_aid_new,))
+      == "pending"
+      and all(e["url"] != "https://a.example.com" for e in _sv.load_list()),
+      qv("SELECT status FROM server_applications WHERE id=?", (_aid_new,)))
+# 管理员同意新登记
+write_cfg(sync={"accept_applications": True, "syncable": True},
+          admin_users=[UNAME])
+r = _tc.post("/servers/applications/%d/approve" % _aid_new)
+_lst = _sv.load_list()
+_found = [e for e in _lst if e["url"] == "https://a.example.com"]
+check("同意新登记写入列表含角色与配置说明",
+      r.status_code == 302 and len(_found) == 1
+      and _found[0]["role"] == "root"
+      and "浏览策略" in _found[0]["desc"]
+      and "端口 80/443" in _found[0]["desc"]
+      and "测试简介" in _found[0]["desc"],
+      (r.status_code, _found))
+check("审核状态更新approved",
+      qv("SELECT status FROM server_applications WHERE id=?", (_aid_new,))
+      == "approved", "")
+# 同意更改信息
+r = _tc.post("/servers/applications/%d/approve" % _aid_upd)
+_e_old = [e for e in _sv.load_list() if e["url"] == "http://example.com/old"]
+check("同意更改信息更新条目",
+      r.status_code == 302 and len(_e_old) == 1
+      and _e_old[0]["name"] == "改后名称"
+      and _e_old[0]["role"] == "mirror_consumer", _e_old)
+# 拒绝申请不写列表
+r = _tc.post("/servers/apply", data={
+    "kind": "new", "name": "拒绝的", "url": "https://reject.example.com",
+    "role": "standalone"})
+_aid_rej = qv("SELECT id FROM server_applications WHERE url=?",
+              ("https://reject.example.com",))
+r = _tc.post("/servers/applications/%d/reject" % _aid_rej)
+check("拒绝申请不写列表",
+      r.status_code == 302
+      and qv("SELECT status FROM server_applications WHERE id=?", (_aid_rej,))
+      == "rejected"
+      and all(e["url"] != "https://reject.example.com"
+              for e in _sv.load_list()), "")
+
+# 同步接口
+write_cfg(sync={"syncable": False})
+r = _tc.get("/api/servers/sync")
+check("未开放同步接口404", r.status_code == 404, r.status_code)
+write_cfg(sync={"syncable": True, "local_url": ["https://self.example.com"]})
+r = _tc.get("/api/servers/sync")
+_j = r.get_json()
+check("同步接口返回列表与自身source",
+      r.status_code == 200 and _j and _j.get("source")
+      == "https://self.example.com"
+      and isinstance(_j.get("servers"), list) and len(_j["servers"]) >= 1,
+      _j)
+r = _tc.get("/api/servers/sync",
+            query_string={"source": "https://self.example.com"})
+check("自拉source被拒", r.status_code == 403, r.status_code)
+write_cfg(sync={"syncable": True, "sync_url": "https://up.example.com/",
+                "local_url": ["https://self.example.com"]})
+_j = _tc.get("/api/servers/sync").get_json()
+check("镜像响应source为上游地址",
+      _j.get("source") == "https://up.example.com/", _j)
+
+# sync_once 覆盖、校验与环路
+_good_body = json.dumps({
+    "ok": True, "source": "http://127.0.0.1:5803",
+    "servers": [{"name": "上游节点", "url": "https://up.example.com",
+                 "role": "root", "desc": "上游简介"}]}).encode()
+
+
+def _set_sync_cfg(**kw):
+    base = {"sync_url": "http://127.0.0.1:5803", "syncable": False,
+            "sync_paused": False, "local_url": ["https://self.example.com"]}
+    base.update(kw)
+    write_cfg(sync=base)
+
+
+_before = _sv.load_list()
+_sync_holder["body"] = _good_body
+_sync_holder["status"] = 200
+_set_sync_cfg()
+ok1, err1 = _sv.sync_once()
+check("sync_once合法响应覆盖列表",
+      ok1 and err1 == "" and _sv.load_list() == [{
+          "name": "上游节点", "url": "https://up.example.com",
+          "role": "root", "desc": "上游简介"}] and _sv.load_data()["source"]
+      == "http://127.0.0.1:5803", (ok1, err1, _sv.load_list()))
+check("sync_once携带自身source参数",
+      any("source=https%3A%2F%2Fself.example.com" in p for p in _sync_hits),
+      _sync_hits[-2:])
+check("sync_state记录当日同步",
+      _sv._kv_get("last_sync_day") == time.strftime("%Y-%m-%d"),
+      _sv._kv_get("last_sync_day"))
+_sync_holder["body"] = b"not json"
+check("sync_once非法JSON拒绝",
+      _sv.sync_once() == (False, "bad_json")
+      and _sv.load_list()[0]["name"] == "上游节点", "")
+_sync_holder["body"] = json.dumps({"ok": True, "source": "", "servers": []}).encode()
+check("sync_once空列表拒绝",
+      _sv.sync_once() == (False, "empty_list"), "")
+_sync_holder["body"] = json.dumps({
+    "ok": True, "servers": [{"name": "缺URL", "role": "root"}]}).encode()
+check("sync_once缺字段拒绝",
+      _sv.sync_once() == (False, "bad_entry"), "")
+_sync_holder["body"] = json.dumps({
+    "ok": True, "servers": [{"name": "坏URL", "url": "ftp://x",
+                             "role": "root"}]}).encode()
+check("sync_once坏URL拒绝",
+      _sv.sync_once() == (False, "bad_entry"), "")
+_sync_holder["body"] = json.dumps({
+    "ok": True, "servers": [{"name": "坏角色", "url": "https://z.example.com",
+                             "role": "boss"}]}).encode()
+check("sync_once非法角色拒绝",
+      _sv.sync_once() == (False, "bad_entry"), "")
+_sync_holder["body"] = json.dumps({
+    "ok": True, "source": "https://self.example.com",
+    "servers": [{"name": "X", "url": "https://x.example.com",
+                 "role": "root"}]}).encode()
+check("sync_once环路source拒绝并保留旧列表",
+      _sv.sync_once() == (False, "loop_source")
+      and _sv.load_list()[0]["name"] == "上游节点", _sv.load_list())
+_set_sync_cfg(sync_paused=True)
+check("sync_once暂停时跳过", _sv.sync_once() == (False, "paused"), "")
+write_cfg(sync={"sync_url": "", "sync_paused": False})
+check("sync_once无上游跳过", _sv.sync_once() == (False, "no_sync_url"), "")
+
+# 每日随机时间：同日稳定、到点才同步
+_clear_sv_db()
+_t0 = time.time()
+_plan1 = _sv._day_plan(_t0)
+_plan2 = _sv._day_plan(_t0 + 1)
+check("每日同步计划同日稳定", abs(_plan1 - _plan2) < 1e-6
+      and _plan1 >= _t0 - 86400, (_plan1, _plan2))
+_plan_json = json.dumps({"day": _sv._day_str(_t0), "at": _t0 + 1000})
+_sv._kv_set("day_plan", _plan_json)
+_set_sync_cfg()
+_sync_holder["body"] = _good_body
+check("maybe_sync未到点不同步",
+      _sv.maybe_sync(_t0) == (False, "not_due"), "")
+_sv._kv_set("day_plan", json.dumps(
+    {"day": _sv._day_str(_t0), "at": _t0 - 1}))
+_ok_m, _err_m = _sv.maybe_sync(_t0)
+check("maybe_sync到点触发同步", _ok_m and _err_m == "", (_ok_m, _err_m))
+check("maybe_sync同日不重复",
+      _sv.maybe_sync(_t0 + 60) == (False, "done"), "")
+
+# 恢复 servers.json
+if _orig_servers is None:
+    if os.path.exists(SERVERS_PATH):
+        os.unlink(SERVERS_PATH)
+else:
+    with open(SERVERS_PATH, "w", encoding="utf-8") as _f:
+        _f.write(_orig_servers)
 
 # 五子棋 HTTP 流程：开始 -> 落子 -> 状态落会话
 r = s.post(BASE + "/game/start", data={"size": "8"}, allow_redirects=False)

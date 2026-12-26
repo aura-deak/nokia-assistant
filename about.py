@@ -77,10 +77,3 @@ def page():
     return render_template("about.html", version=_version(),
                            gplv3_url=GPLV3_URL, licenses=_licenses(),
                            deploy=_deploy())
-
-
-@bp.route("/servers")
-def servers():
-    """服务器与节点列表：config.json 的 servers 节（名称→URL，热读）。"""
-    from helpers import load_servers
-    return render_template("servers.html", servers=load_servers())
