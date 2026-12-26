@@ -3,21 +3,22 @@
 {% block body %}
 {% if st is none %}
 <h2>五子棋</h2>
-<p>屏幕容宽上限决定最大棋盘大小：先在「测试-字符容纳」页测出浏览器一行能容纳的字符数，填入下面作为棋盘大小（{{ min_size }}-25）。</p>
+<p>屏幕容宽上限决定最大棋盘大小。棋盘越小相应越快</p>
 <form method="post" action="/game/start">
-<p>字符容纳上限: <input type="number" name="size" min="1" max="25">
+<p>字符容纳上限（{{ min_size }}-25）: <input type="number" name="size" min="{{ min_size }}" max="25">
 <input type="submit" value="开始对局"></p>
 </form>
 <p>棋盘小于 {{ min_size }} 无法进行游戏。</p>
 {% else %}
-<table width="100%" height="100%" style="width:100%;height:100%">
+<table width="100%" style="width:100%;aspect-ratio:1/1;table-layout:fixed">
 {% set ns = namespace(r=-1) %}
 {% for row in grid %}
 {% set ns.r = ns.r + 1 %}
-<tr>{% for v in row %}{% if v == '-' and not st.over %}<td><a href="/game/play?r={{ ns.r }}&amp;c={{ loop.index0 }}" style="text-decoration:none">-</a></td>{% else %}<td>{{ v }}</td>{% endif %}{% endfor %}</tr>
+<tr>{% for v in row %}{% if v == '-' and not st.over %}<td><a href="/game/play?r={{ ns.r }}&amp;c={{ loop.index0 }}" style="text-decoration:none">-</a></td>{% elif machine_last and ns.r == machine_last.0 and loop.index0 == machine_last.1 %}<td style="color:red">{{ v }}</td>{% elif v == '0' %}<td style="color:green">{{ v }}</td>{% elif v == 'x' %}<td style="color:blue">{{ v }}</td>{% else %}<td>{{ v }}</td>{% endif %}{% endfor %}</tr>
 {% endfor %}
 </table>
 <p>棋盘 {{ size }}×{{ size }} · 你是 0 · 机器是 x · {% if st.first == 'machine' %}机器先手{% else %}你先手{% endif %}</p>
+<p>机器最后一子用红色标记，绿色为你下的棋子，蓝色为机器下的棋子。</p>
 {% if st.over %}
 <p>{% if st.winner == 'user' %}你赢了！{% elif st.winner == 'machine' %}机器赢了。{% else %}平局。{% endif %}</p>
 {% endif %}

@@ -92,6 +92,15 @@ def symbol(v):
     return "-"
 
 
+def last_machine_move(moves, first):
+    """落子序列中机器最近的一手；没有则返回 None。"""
+    first_is_machine = (first == "machine")
+    for i in range(len(moves) - 1, -1, -1):
+        if (i % 2 == 0) == first_is_machine:
+            return moves[i]
+    return None
+
+
 def _check_end(board, r, c):
     """落子后判终局。返回 None/'user'/'machine'/'draw'。"""
     w = board.check_winner(r, c)
@@ -117,7 +126,8 @@ def index():
             size = 0
         if not (MIN_SIZE <= size <= MAX_SIZE):
             return render_template("game/index.html", st=None, size=None,
-                                   min_size=MIN_SIZE, grid=None, board=None)
+                                   min_size=MIN_SIZE, grid=None, board=None,
+                                   machine_last=None)
         first = "machine" if random.random() < 0.5 else "user"
         moves = []
         if first == "machine":
@@ -133,7 +143,9 @@ def index():
     grid = [[symbol(board.board.get((r, c), Player.EMPTY))
              for c in range(size)] for r in range(size)]
     return render_template("game/index.html", st=state, size=size,
-                           min_size=MIN_SIZE, grid=grid, board=board)
+                           min_size=MIN_SIZE, grid=grid, board=board,
+                           machine_last=last_machine_move(state["moves"],
+                                                          state["first"]))
 
 
 @bp.route("/game/start", methods=["POST"])

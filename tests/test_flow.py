@@ -577,6 +577,14 @@ with _tempfile.TemporaryDirectory() as _td:
           _game.symbol(_game.Player.MIN) == "0"
           and _game.symbol(_game.Player.MAX) == "x"
           and _game.symbol(_game.Player.EMPTY) == "-", "")
+    check("五子棋机器最后一手",
+          _game.last_machine_move([], "machine") is None
+          and _game.last_machine_move([(1, 1)], "machine") == (1, 1)
+          and _game.last_machine_move([(1, 1)], "user") is None
+          and _game.last_machine_move([(1, 1), (2, 2), (3, 3)], "user")
+          == (2, 2)
+          and _game.last_machine_move([(1, 1), (2, 2), (3, 3)], "machine")
+          == (3, 3), "")
     # 连五判胜（用户先手，交替序列里用户占 (2,0)-(2,4) 五连）
     _mv = []
     for _i in range(5):
