@@ -48,7 +48,7 @@ jobs:
             printf '%s\n' '- Maintenance release.' > "$notes_file"
           fi
 
-      # 发到公告栏：内容为「$TAG 发布：」+ 版本日志（按字符截断，总长不超 300 字上限）
+      # 发到公告栏：标题为「x.y.z发布」（tag 去掉前导 v），内容为版本日志（按字符截断，总长不超 300 字上限）
       - name: Post announcement via API
         env:
           ANNOUNCE_URL: http://nokia.auradeak.qd.je/api/announce
@@ -59,10 +59,12 @@ jobs:
           python3 <<'PY'
           import json, os, urllib.request
           tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          title = version + "发布"
           with open(os.environ["NOTES_FILE"], encoding="utf-8") as f:
               notes = f.read().strip()[:260] or "- Maintenance release."
-          content = tag + " 发布：\n" + notes
-          body = json.dumps({"author": "发布通知", "content": content},
+          content = notes
+          body = json.dumps({"title": title, "author": "发布通知", "content": content},
                             ensure_ascii=False).encode()
           req = urllib.request.Request(os.environ["ANNOUNCE_URL"], data=body,
                                        method="POST", headers={
