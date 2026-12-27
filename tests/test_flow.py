@@ -1932,6 +1932,17 @@ check("已读后主页最新公告取未读",
 check("未读读者仍能看到公告",
       any(r["id"] == aidm for r in _rows_o),
       [r["id"] for r in _rows_o[:3]])
+_con = _conn()
+try:
+    _all_unread = _announce._unread_all(_con, "test:reader")
+    _all_other = _announce._unread_all(_con, "test:other")
+finally:
+    _con.close()
+check("公告栏返回读者全部未读公告",
+      all(r["id"] != aidm for r in _all_unread)
+      and any(r["id"] == aidm for r in _all_other), "")
+check("主页未读公告栏可访问",
+      _reader_guest.get(BASE + "/").status_code == 200, "")
 ann_content = "改后正文" + SUFFIX
 check("未登录可访问公告列表",
       requests.get(BASE + "/announcements").status_code == 200, "")

@@ -52,6 +52,15 @@ def _list_page(db, page, reader_key=None):
     return rows, page, total_pages, total
 
 
+def _unread_all(db, reader_key):
+    """当前读者（登录用户或游客）的全部未读公告，新在前，不分页。"""
+    return db.execute(
+        "SELECT * FROM announcements a WHERE NOT EXISTS"
+        " (SELECT 1 FROM announcement_reads r WHERE r.announcement_id=a.id"
+        " AND r.reader_key=?) ORDER BY a.id DESC",
+        (reader_key,)).fetchall()
+
+
 def _latest(db, reader_key=None):
     """主页摘要：最新一条公告与公告总数；传 reader_key 时取最新未读。"""
     total = db.execute("SELECT COUNT(*) FROM announcements").fetchone()[0]
@@ -115,21 +124,17 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """公告栏：只显示当前用户（含游客）尚未读过的公告标题。"""
-    try:
-        page = max(1, int(request.args.get("page", 1) or 1))
-    except ValueError:
-        page = 1
+    """公告栏：不分页，列出当前用户（含游客）全部未读公告的标题。"""
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
     reader_key = _reader_key(user)
-    rows, page, total_pages, total = _list_page(db, page, reader_key)
+    rows = _unread_all(db, reader_key)
     counts = _read_counts(db, [r["id"] for r in rows])
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements.html", anns=rows, titles=titles,
-                           counts=counts, page=page, total_pages=total_pages,
-                           total=total, admin=admin)
+                           counts=counts, page=1, total_pages=1,
+                           total=len(rows), admin=admin)
 
 
 @bp.route("/announcements/manage")

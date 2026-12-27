@@ -7,13 +7,12 @@
 {% endif %}
 <hr>
 <p><b>公告板</b></p>
-{% if latest %}
-<p><a href="/announce/{{ latest.id }}">{{ latest.title or "无标题" }}</a>（已读 {{ latest_reads }} 人）</p>
-<p><small>{{ latest.created_at }} · {{ latest.author }}</small></p>
-{% elif total %}
-<p>暂无未读公告。</p>
+{% if anns %}
+{% for a in anns %}
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a>（已读 {{ counts.get(a.id, 0) }} 人） <small>{{ a.created_at }} · {{ a.author }}</small></p>
+{% endfor %}
 {% else %}
-<p>暂无公告。</p>
+<p>暂无未读公告。</p>
 {% endif %}
-<p>共 {{ total }} 条 [<a href="/announcements">查看全部公告</a>]</p>
+<p>共 {{ anns|length }} 条未读 [<a href="/announcements">公告板</a>]</p>
 {% endblock %}

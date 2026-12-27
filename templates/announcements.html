@@ -2,13 +2,11 @@
 {% block title %}公告 - 诺基亚助手{% endblock %}
 {% block body %}
 <h2>公告板</h2>
-<p>共 {{ total }} 条未读{% if total_pages > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
+<p>共 {{ total }} 条未读</p>
 {% if anns %}
 {% for a in anns %}
 <p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a>（已读 {{ counts.get(a.id, 0) }} 人） <small>{{ a.created_at }} {{ a.author }}</small></p>
 {% endfor %}
-{% if page > 1 %}[<a href="/announcements?page={{ page - 1 }}">上一页</a>]{% endif %}
-{% if page < total_pages %}[<a href="/announcements?page={{ page + 1 }}">下一页</a>]{% endif %}
 {% else %}
 <p>暂无未读公告。</p>
 {% endif %}
