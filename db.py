@@ -82,8 +82,15 @@ CREATE TABLE IF NOT EXISTS rss_feeds (
 CREATE TABLE IF NOT EXISTS announcements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     author TEXT NOT NULL,
+    title TEXT DEFAULT '',
     content TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS announcement_reads (
+    announcement_id INTEGER NOT NULL,
+    reader_key TEXT NOT NULL,
+    read_at TEXT NOT NULL,
+    PRIMARY KEY(announcement_id, reader_key)
 );
 CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -189,8 +196,18 @@ def _migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS announcements (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         author TEXT NOT NULL,
+        title TEXT DEFAULT '',
         content TEXT NOT NULL,
         created_at TEXT NOT NULL
+    )""")
+    acols = [r[1] for r in con.execute("PRAGMA table_info(announcements)")]
+    if "title" not in acols:
+        con.execute("ALTER TABLE announcements ADD COLUMN title TEXT DEFAULT ''")
+    con.execute("""CREATE TABLE IF NOT EXISTS announcement_reads (
+        announcement_id INTEGER NOT NULL,
+        reader_key TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        PRIMARY KEY(announcement_id, reader_key)
     )""")
     con.execute("""CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

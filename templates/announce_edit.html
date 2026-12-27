@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}编辑公告 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>编辑公告</h2>
+<p>已读人数：{{ read_count }}</p>
+<form method="post" action="/announce/{{ a.id }}/edit">
+<p>标题:<br><input type="text" name="title" size="28" value="{{ title_raw }}"></p>
+<p>正文:<br><textarea name="content" rows="6" cols="28">{{ a.content }}</textarea></p>
+<p><input type="submit" value="保存"></p>
+</form>
+<p>[<a href="/announce/{{ a.id }}">返回正文</a>] [<a href="/announcements">返回公告板</a>]</p>
+{% endblock %}

@@ -1803,31 +1803,136 @@ check("底栏功能已恢复",
 import announce as _announce
 write_cfg(admin_users=[UNAME])
 c0 = qv("SELECT COUNT(*) FROM announcements")
-r = s2.post(BASE + "/announce/post", data={"content": "越权发布" + SUFFIX},
+r = s2.post(BASE + "/announce/post",
+            data={"title": "越权标题", "content": "越权发布" + SUFFIX},
             allow_redirects=True)
 check("非管理员发布被拦",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM announcements") == c0
       and qv("SELECT COUNT(*) FROM announcements WHERE content=?",
              ("越权发布" + SUFFIX,)) == 0, r.status_code)
-r = s.post(BASE + "/announce/post", data={"content": "  "})
+r = s.post(BASE + "/announce/post", data={"title": "标题", "content": "  "})
 check("空公告被拦",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM announcements") == c0, r.status_code)
-r = s.post(BASE + "/announce/post", data={"content": "长" * 301})
+r = s.post(BASE + "/announce/post", data={"title": "  ", "content": "缺标题"})
+check("发布公告缺少标题被拦",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM announcements") == c0, r.status_code)
+r = s.post(BASE + "/announce/post",
+           data={"title": "长" * (_announce.TITLE_CAP + 1),
+                 "content": "标题超长"})
+check("发布公告标题超长被拦",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM announcements") == c0, r.status_code)
+r = s.post(BASE + "/announce/post",
+           data={"title": "超长正文", "content": "长" * 301})
 check("超长公告被拦",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM announcements") == c0, r.status_code)
 
+ann_title = "欢迎公告" + SUFFIX
 ann_content = "欢迎使用诺基亚助手！\n第一条公告。" + SUFFIX
-r = s.post(BASE + "/announce/post", data={"content": ann_content},
+r = s.post(BASE + "/announce/post",
+           data={"title": ann_title, "content": ann_content},
            allow_redirects=False)
 arow = q1("SELECT * FROM announcements WHERE content=? ORDER BY id DESC",
           (ann_content,))
 check("管理员发布成功",
       r.status_code == 302 and arow is not None
-      and arow["author"] == UNAME, dict(arow) if arow else r.status_code)
+      and arow["author"] == UNAME and arow["title"] == ann_title,
+      dict(arow) if arow else r.status_code)
 aidm = arow["id"] if arow else 0
+_con = _conn()
+try:
+    _titles = {r["id"]: _announce._row_title(r) for r in _announce._list_page(_con, 1)[0]}
+finally:
+    _con.close()
+check("公告列表返回标题",
+      _titles.get(aidm) == ann_title, _titles)
+# 旧公告（无标题）退化为「无标题」
+with _conn() as _c:
+    _c.execute("INSERT INTO announcements(author,title,content,created_at)"
+               " VALUES(?,?,?,?)", ("旧作者", "", "旧公告" + SUFFIX, "2025-01-01 00:00"))
+    _untitled_id = _c.execute("SELECT MAX(id) FROM announcements").fetchone()[0]
+    _c.commit()
+_untitled_row = q1("SELECT * FROM announcements WHERE id=?", (_untitled_id,))
+check("旧公告无标题退化为无标题",
+      _announce._row_title(_untitled_row) == "无标题",
+      _untitled_row["title"] if _untitled_row else None)
+check("旧公告正文可访问",
+      requests.get(BASE + "/announce/%d" % _untitled_id).status_code == 200, "")
+check("公告列表页可访问",
+      requests.get(BASE + "/announcements").status_code == 200, "")
+
+# 已读：同一读者重复读只计一次，不同读者分别计数
+_reader_guest = requests.Session()
+check("公告正文可访问",
+      _reader_guest.get(BASE + "/announce/%d" % aidm).status_code == 200, "")
+check("同一读者重复阅读不重复计数",
+      _reader_guest.get(BASE + "/announce/%d" % aidm).status_code == 200, "")
+check("公告已读人数记录",
+      _announce._read_count(_conn(), aidm) == 1,
+      _announce._read_count(_conn(), aidm))
+s2.get(BASE + "/announce/%d" % aidm)
+_rc = _announce._read_count(_conn(), aidm)
+check("第二读者增加已读人数", _rc == 2, _rc)
+_con = _conn()
+try:
+    _counts = _announce._read_counts(_con, [aidm, _untitled_id])
+finally:
+    _con.close()
+check("批量已读人数统计",
+      _counts.get(aidm) == 2 and _counts.get(_untitled_id, 0) >= 1, _counts)
+
+# 编辑公告（仅管理员，可改标题与正文；保留已读记录）
+r = s2.post(BASE + "/announce/%d/edit" % aidm,
+            data={"title": "越权改标题", "content": "越权改正文"})
+check("非管理员编辑被拦",
+      r.status_code == 200
+      and qv("SELECT title FROM announcements WHERE id=?", (aidm,)) == ann_title,
+      r.status_code)
+check("管理员编辑页可打开",
+      s.get(BASE + "/announce/%d/edit" % aidm).status_code == 200, "")
+r = s.post(BASE + "/announce/%d/edit" % aidm,
+           data={"title": "改后标题" + SUFFIX, "content": "改后正文" + SUFFIX},
+           allow_redirects=False)
+_edited = q1("SELECT * FROM announcements WHERE id=?", (aidm,))
+check("管理员编辑标题与正文",
+      r.status_code == 302 and _edited is not None
+      and _edited["title"] == "改后标题" + SUFFIX
+      and _edited["content"] == "改后正文" + SUFFIX
+      and _edited["author"] == UNAME,
+      dict(_edited) if _edited else r.status_code)
+check("编辑正文不能为空",
+      s.post(BASE + "/announce/%d/edit" % aidm,
+             data={"title": "新标题", "content": "  "}).status_code == 200
+      and qv("SELECT content FROM announcements WHERE id=?", (aidm,))
+      == "改后正文" + SUFFIX, "")
+check("编辑保留已读记录",
+      _announce._read_count(_conn(), aidm) == 2,
+      _announce._read_count(_conn(), aidm))
+_con = _conn()
+try:
+    _announce._mark_read(_con, aidm, "test:reader")
+    _con.commit()
+    _rows_r, _p_r, _tpr, _tot_r = _announce._list_page(
+        _con, 1, reader_key="test:reader")
+    _latest_r, _ = _announce._latest(_con, reader_key="test:reader")
+    _rows_o, _, _, _ = _announce._list_page(_con, 1, reader_key="test:other")
+finally:
+    _con.close()
+check("已读公告从公告栏列表隐藏",
+      all(r["id"] != aidm for r in _rows_r)
+      and _tot_r == qv("SELECT COUNT(*) FROM announcements") - 1,
+      ([r["id"] for r in _rows_r[:3]], _tot_r))
+check("已读后主页最新公告取未读",
+      _latest_r is not None and _latest_r["id"] != aidm,
+      _latest_r["id"] if _latest_r else None)
+check("未读读者仍能看到公告",
+      any(r["id"] == aidm for r in _rows_o),
+      [r["id"] for r in _rows_o[:3]])
+ann_content = "改后正文" + SUFFIX
 check("未登录可访问公告列表",
       requests.get(BASE + "/announcements").status_code == 200, "")
 _con = _conn()
@@ -1836,13 +1941,15 @@ try:
 finally:
     _con.close()
 check("主页最新公告后端取最新一条",
-      latest_row is not None and latest_row["id"] == aidm
+      latest_row is not None
+      and latest_row["id"] == qv("SELECT MAX(id) FROM announcements")
       and latest_total == qv("SELECT COUNT(*) FROM announcements"),
       (latest_row["id"] if latest_row else None, latest_total))
 
 for _i in range(8):
     r = s.post(BASE + "/announce/post",
-               data={"content": "批量公告%d%s" % (_i, SUFFIX)},
+               data={"title": "批量标题%d%s" % (_i, SUFFIX),
+                     "content": "批量公告%d%s" % (_i, SUFFIX)},
                allow_redirects=False)
     if r.status_code != 302:
         check("批量发布公告%d" % _i, False, r.status_code)
@@ -1859,6 +1966,7 @@ check("公告列表分页函数",
       and pages1 == pages2 == max(1, -(-total_now // _announce.PAGE_SIZE))
       and len(rows_p1) <= _announce.PAGE_SIZE
       and rows_p1[0]["content"] == "批量公告7" + SUFFIX
+      and rows_p1[0]["title"] == "批量标题7" + SUFFIX
       and page_big == pages_big and len(rows_big) <= _announce.PAGE_SIZE,
       (total_now, pages1, page1, page2, page_big))
 check("公告越界页夹到末页",
@@ -1868,7 +1976,33 @@ for _row in q("SELECT id FROM announcements WHERE content LIKE ?", ("%" + SUFFIX
     s.post(BASE + "/announce/%d/delete" % _row["id"])
 check("管理员删除公告与清理",
       qv("SELECT COUNT(*) FROM announcements WHERE content LIKE ?",
-         ("%" + SUFFIX,)) == 0, "")
+         ("%" + SUFFIX,)) == 0
+      and qv("SELECT COUNT(*) FROM announcement_reads WHERE announcement_id=?",
+             (aidm,)) == 0, "")
+
+# 数据库向前兼容迁移：旧 announcements 表无 title 列也能迁移并保留旧数据
+_old_con = sqlite3.connect(":memory:")
+_old_con.execute("CREATE TABLE announcements ("
+                 "id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL,"
+                 " content TEXT NOT NULL, created_at TEXT NOT NULL)")
+_old_con.execute("CREATE TABLE conversations (id INTEGER PRIMARY KEY)")
+_old_con.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY)")
+_old_con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+_old_con.execute("CREATE TABLE ai_settings (user_id INTEGER PRIMARY KEY)")
+_old_con.execute("INSERT INTO announcements(author,content,created_at)"
+                 " VALUES('旧作者','旧正文','2025-01-01 00:00')")
+import db as _db
+_db._migrate(_old_con)
+_old_con.commit()
+_cols = [r[1] for r in _old_con.execute("PRAGMA table_info(announcements)")]
+_old_row = _old_con.execute("SELECT * FROM announcements").fetchone()
+_tbls = [r[0] for r in _old_con.execute(
+    "SELECT name FROM sqlite_master WHERE type='table'")]
+check("数据库迁移给旧公告加title并保留旧数据",
+      "title" in _cols and _old_row[1] == "旧作者"
+      and _old_row[2] == "旧正文" and "announcement_reads" in _tbls,
+      (_cols, _old_row, _tbls))
+_old_con.close()
 
 # 公告发布 API：密钥鉴权（api_keys.announce，热读）
 write_cfg(admin_users=[UNAME], api_keys={"announce": "test-announce-key"})
@@ -1905,8 +2039,29 @@ check("API Bearer发布201",
       r.status_code == 201 and r.json()["ok"] is True, r.status_code)
 api_row = q1("SELECT * FROM announcements WHERE content=?", (api_content,))
 check("API公告写入数据库",
-      api_row is not None and api_row["author"] == "发布机器人",
-          dict(api_row) if api_row else None)
+      api_row is not None and api_row["author"] == "发布机器人"
+      and api_row["title"] == "",
+      dict(api_row) if api_row else None)
+api_titled = "API带标题公告。" + SUFFIX
+r = requests.post(BASE + "/api/announce",
+                  json={"title": "API标题" + SUFFIX, "content": api_titled},
+                  headers={"X-Api-Key": "test-announce-key"},
+                  proxies={"http": None, "https": None})
+api_trow = q1("SELECT * FROM announcements WHERE content=?", (api_titled,))
+check("API可选标题发布",
+      r.status_code == 201 and api_trow is not None
+      and api_trow["title"] == "API标题" + SUFFIX,
+      dict(api_trow) if api_trow else r.status_code)
+r = requests.post(BASE + "/api/announce",
+                  json={"title": "长" * (_announce.TITLE_CAP + 1),
+                        "content": "标题超长"},
+                  headers={"X-Api-Key": "test-announce-key"},
+                  proxies={"http": None, "https": None})
+check("API标题超长400",
+      r.status_code == 400 and r.json()["error"] == "title_too_long",
+      r.status_code)
+if api_trow:
+    s.post(BASE + "/announce/%d/delete" % api_trow["id"])
 _con = _conn()
 try:
     latest_row, _t = _announce._latest(_con)

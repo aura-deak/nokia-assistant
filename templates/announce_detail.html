@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - 公告{% endblock %}
+{% block body %}
+<h2>公告</h2>
+<p><b>{{ title }}</b></p>
+<p>{{ a.created_at }} · {{ a.author }}</p>
+<p>{{ a.content|nl2br }}</p>
+<p>已读人数：{{ read_count }}</p>
+{% if admin %}
+<p>[<a href="/announce/{{ a.id }}/edit">编辑</a>]</p>
+<form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
+{% endif %}
+<p>[<a href="/announcements">返回公告板</a>]</p>
+{% endblock %}

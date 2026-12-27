@@ -8,7 +8,10 @@
 <hr>
 <p><b>公告板</b></p>
 {% if latest %}
-<p><b>{{ latest.created_at }}</b> {{ latest.author }}:<br>{{ latest.content|nl2br }}</p>
+<p><a href="/announce/{{ latest.id }}">{{ latest.title or "无标题" }}</a>（已读 {{ latest_reads }} 人）</p>
+<p><small>{{ latest.created_at }} · {{ latest.author }}</small></p>
+{% elif total %}
+<p>暂无未读公告。</p>
 {% else %}
 <p>暂无公告。</p>
 {% endif %}

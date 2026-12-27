@@ -108,9 +108,15 @@ def create_app():
 
     @app.route("/")
     def index():
-        latest, total = announce._latest(get_db())
-        return render_template("index.html", user=current_user(), latest=latest,
-                               total=total)
+        db = get_db()
+        user = current_user()
+        admin = bool(user and is_admin(user["username"]))
+        reader_key = None if admin else announce._reader_key(user)
+        latest, total = announce._latest(db, reader_key=reader_key)
+        latest_reads = (announce._read_count(db, latest["id"])
+                        if latest else 0)
+        return render_template("index.html", user=user, latest=latest,
+                               latest_reads=latest_reads, total=total)
 
     @app.route("/admin/stats")
     def admin_stats():
