@@ -1935,6 +1935,13 @@ check("未读读者仍能看到公告",
 ann_content = "改后正文" + SUFFIX
 check("未登录可访问公告列表",
       requests.get(BASE + "/announcements").status_code == 200, "")
+check("公告管理页管理员可访问",
+      s.get(BASE + "/announcements/manage").status_code == 200, "")
+check("公告管理页游客被重定向",
+      requests.get(BASE + "/announcements/manage",
+                   allow_redirects=False).status_code == 302, "")
+check("公告管理页非管理员被拦",
+      s2.get(BASE + "/announcements/manage").status_code == 200, "")
 _con = _conn()
 try:
     latest_row, latest_total = _announce._latest(_con)

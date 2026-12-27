@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}公告管理 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>公告管理</h2>
+<p>全部公告共 {{ total }} 条{% if total_pages > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
+{% if anns %}
+{% for a in anns %}
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a>（已读 {{ counts.get(a.id, 0) }} 人） <small>{{ a.created_at }} {{ a.author }}</small> [<a href="/announce/{{ a.id }}/edit">编辑</a>]</p>
+<form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
+{% endfor %}
+{% if page > 1 %}[<a href="/announcements/manage?page={{ page - 1 }}">上一页</a>]{% endif %}
+{% if page < total_pages %}[<a href="/announcements/manage?page={{ page + 1 }}">下一页</a>]{% endif %}
+{% else %}
+<p>暂无公告。</p>
+{% endif %}
+<hr>
+<p><b>发布公告</b>（管理员）[<a href="/announcements">公告板</a>] [<a href="/admin/stats">用户统计</a>] [<a href="/admin/feedback">反馈管理</a>]</p>
+<form method="post" action="/announce/post">
+<p>标题:<br><input type="text" name="title" size="28"></p>
+<p>正文:<br><textarea name="content" rows="3" cols="28"></textarea></p>
+<p><input type="submit" value="发布"></p>
+</form>
+{% endblock %}

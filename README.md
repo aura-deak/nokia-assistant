@@ -147,7 +147,7 @@
 
 账号全站共用一次登录，签名 Cookie 有效期 30 天。注册和登录都要填图形验证码，由 easy-captcha 生成，120×40 PNG，用完即作废。全站按 IP 和用户名两个维度限流，默认每分钟 120 次和 60 次，额度写在 `config.json` 里。数据存在 SQLite（`data/nokia.db`），小说正文单独存成 UTF-8 文本文件，放在 `data/novels/`。
 
-主页只显示最近一条未读公告的标题和公告总数；完整标题列表在 `/announcements`（未登录也能看，只读，每页 20 条自动分页，点击标题进入正文，已读公告对该读者隐藏），看完再引导登录。公告无标题时显示「无标题」。`config.json` 里 `admin_users` 列出的账号登录后可发布、编辑、删除公告（标题必填，标题 60 字、正文 300 字内，换行保留；管理员可看全部公告及每篇已读人数）；打开正文会记录当前读者已读，公告栏标题旁与正文底部显示已读人数。配置每次请求都重读，改完免重启。
+主页只显示当前用户最近一条未读公告的标题和公告总数；`/announcements` 公告栏只显示当前用户所有未读公告的标题（未登录也能看，只读，每页 20 条自动分页，点击标题进入正文，已读后不再显示），看完再引导登录。公告无标题时显示「无标题」。`config.json` 里 `admin_users` 列出的账号登录后可发布、编辑、删除公告（标题必填，标题 60 字、正文 300 字内，换行保留）；管理页 `/announcements/manage` 列出全部公告（含已读）及每篇已读人数。打开正文会记录当前读者已读，公告栏标题旁与正文底部显示已读人数。配置每次请求都重读，改完免重启。
 
 另有带鉴权的公告发布 API（`POST /api/announce`，JSON：`{title?, author?, content}`，`title` 可省略以兼容旧调用）：密钥存 `config.json` 的 `api_keys.announce`，请求带 `X-Api-Key` 头（或 `Authorization: Bearer`），每次请求热读配置；配套 `.github/workflows/announce.yml` 在打 tag 时把版本日志（生成逻辑与 release 相同）经该 API 发上公告栏，站点地址存 GitHub secrets 的 `ANNOUNCE_URL` 和 `ANNOUNCE_API_KEY`，仓库不落任何部署信息。
 

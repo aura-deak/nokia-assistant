@@ -110,8 +110,7 @@ def create_app():
     def index():
         db = get_db()
         user = current_user()
-        admin = bool(user and is_admin(user["username"]))
-        reader_key = None if admin else announce._reader_key(user)
+        reader_key = announce._reader_key(user)
         latest, total = announce._latest(db, reader_key=reader_key)
         latest_reads = (announce._read_count(db, latest["id"])
                         if latest else 0)

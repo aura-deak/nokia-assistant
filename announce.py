@@ -115,7 +115,7 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """公告标题列表（未登录可读）；管理员在此发布/编辑/删除。"""
+    """公告栏：只显示当前用户（含游客）尚未读过的公告标题。"""
     try:
         page = max(1, int(request.args.get("page", 1) or 1))
     except ValueError:
@@ -123,13 +123,30 @@ def list_page():
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
-    reader_key = None if admin else _reader_key(user)
+    reader_key = _reader_key(user)
     rows, page, total_pages, total = _list_page(db, page, reader_key)
     counts = _read_counts(db, [r["id"] for r in rows])
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements.html", anns=rows, titles=titles,
                            counts=counts, page=page, total_pages=total_pages,
                            total=total, admin=admin)
+
+
+@bp.route("/announcements/manage")
+@admin_required
+def manage_page():
+    """管理员发布/管理页：列出全部公告（含已读）及已读人数。"""
+    try:
+        page = max(1, int(request.args.get("page", 1) or 1))
+    except ValueError:
+        page = 1
+    db = get_db()
+    rows, page, total_pages, total = _list_page(db, page)
+    counts = _read_counts(db, [r["id"] for r in rows])
+    titles = {r["id"]: _row_title(r) for r in rows}
+    return render_template("announcements_manage.html", anns=rows,
+                           titles=titles, counts=counts, page=page,
+                           total_pages=total_pages, total=total)
 
 
 @bp.route("/announce/<int:aid>")
