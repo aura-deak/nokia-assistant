@@ -5,3 +5,4 @@ secret.key
 __pycache__/
 *.pyc
 other.md
+gatus/data.db*

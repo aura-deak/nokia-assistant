@@ -23,8 +23,10 @@
     "ssrf_fake_ip": true
   },
   "searxng_url": "http://127.0.0.1:8888",
+  "gatus_url": "",
   "deploy": {
     "server_name": "official",
+    "deploy_date": "",
     "extra_html": "<p>特别感谢 <a href=\"https://frp.starryfrp.com/\">StarryFRP</a>。</p>"
   },
   "test_size": {

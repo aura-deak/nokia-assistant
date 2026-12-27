@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+data
+config
+gatus/data.db*
+secret.key
+app.log
+config.json
+tests
+*.png
+*.mp4
+FEATURE_PHONE_WEB.md

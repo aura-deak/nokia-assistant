@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}服务状态 - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>服务状态</h2>
+{% if configured and deploy_date %}<p>自 {{ deploy_date }} 开始检测以来</p>{% endif %}
+{% if not configured %}
+<p>未配置 Gatus 监控地址。</p>
+{% elif error %}
+<p>无法获取监控数据：{{ error }}</p>
+{% elif items %}
+<p>第{{ page }}/{{ total_pages }}页</p>
+{% for it in items %}
+<p>{% if it.ok is defined %}{% if it.ok %}正常{% else %}异常{% endif %}{% else %}未知{% endif %} · {{ it.name }}{% if it.group and it.group != "未知" %}（{{ it.group }}）{% endif %}{% if it.uptime %} · 可用性 {{ it.uptime }}{% endif %}{% if it.time %}<br>{{ it.time }}{% endif %}{% if it.duration %} · {{ it.duration }}{% endif %}</p>
+{% endfor %}
+<p>{% if page > 1 %}[<a href="/status?page={{ page - 1 }}">上一页</a>]{% endif %}{% if page < total_pages %} [<a href="/status?page={{ page + 1 }}">下一页</a>]{% endif %}</p>
+{% else %}
+<p>暂无监控端点。</p>
+{% endif %}
+{% endblock %}

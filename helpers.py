@@ -81,6 +81,7 @@ NAV_FUNCS = [
     ("rss", "RSS", "/rss"),
     ("game", "五子棋", "/game"),
     ("test", "测试", "/test"),
+    ("status", "服务状态", "/status"),
 ]
 
 

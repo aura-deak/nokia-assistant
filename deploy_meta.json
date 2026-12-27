@@ -159,6 +159,16 @@
         "en": "SearXNG JSON API used by built-in search"
       }
     },
+    "gatus_url": {
+      "label": {
+        "zh": "Gatus 健康监控地址",
+        "en": "Gatus URL"
+      },
+      "desc": {
+        "zh": "健康页 /status 读取的 Gatus API 基址；留空则健康页不显示监控数据",
+        "en": "Gatus API base URL read by /status; empty disables monitoring data"
+      }
+    },
     "sync": {
       "label": {
         "zh": "列表分发与同步",
@@ -243,6 +253,16 @@
       "desc": {
         "zh": "原样输出到关于页（如致谢）",
         "en": "Output verbatim on the about page"
+      }
+    },
+    "deploy.deploy_date": {
+      "label": {
+        "zh": "部署日期",
+        "en": "Deploy date"
+      },
+      "desc": {
+        "zh": "如 2026-12-27；关于页显示「该服务器于...部署」，健康页显示「自...开始检测以来」",
+        "en": "e.g. 2026-12-27; shown on the about page and health page"
       }
     },
     "test_size": {

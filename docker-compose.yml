@@ -1,0 +1,23 @@
+services:
+  nokia-assistant:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      GATUS_URL: http://gatus:8080
+    volumes:
+      - ./config:/app/config.d
+      - ./data:/app/data
+    depends_on:
+      - gatus
+
+  gatus:
+    image: ghcr.io/twin/gatus:v5.38.0
+    restart: unless-stopped
+    environment:
+      GATUS_CONFIG_PATH: /data/config.yaml
+    ports:
+      - "127.0.0.1:8889:8080"
+    volumes:
+      - ./gatus:/data

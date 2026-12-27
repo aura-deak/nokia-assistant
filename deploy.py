@@ -9,6 +9,7 @@
 """
 
 import json
+import datetime
 import os
 import re
 import secrets
@@ -167,6 +168,7 @@ TEXT = {
         "ask_local_urls": "本机公网地址列表 local_url（多个用逗号分隔，可留空）",
         "invalid_choice": "无效选择，请重新输入。",
         "ask_server_name": "服务器名称 deploy.server_name",
+        "ask_deploy_date": "部署日期 deploy.deploy_date（如 2026-12-27，留空不显示）",
         "ask_rate_ip": "每分钟 IP 限流次数",
         "ask_rate_user": "每分钟用户名限流次数",
         "ask_gen_announce": "是否随机生成公告 API 密钥 (api_keys.announce)？",
@@ -184,6 +186,15 @@ TEXT = {
         "searxng_install_failed": "SearXNG 安装失败，请手动安装后在 config.json 设置 searxng_url。",
         "searxng_dir_busy": "目录已存在且非空（不是 SearXNG 仓库）: {path}",
         "searxng_unit_written": "已写入 SearXNG 服务文件: {path}",
+        "ask_gatus_config": "是否自动配置 Gatus（健康页监控依赖）？",
+        "ask_gatus_exists": "本机是否已有 Gatus 实例？",
+        "ask_gatus_port": "Gatus 监听端口",
+        "ask_gatus_site_url": "被监控的本机站点地址",
+        "gatus_configured": "已设置 gatus_url = {url}",
+        "gatus_installing": "本机没有 Gatus，开始安装（go install 到 ~/gatus）...",
+        "gatus_installed": "Gatus 已安装并配置，gatus_url = {url}",
+        "gatus_install_failed": "Gatus 安装失败（需要 Go，或手动把二进制放到 ~/gatus/gatus），请在 config.json 设置 gatus_url。",
+        "gatus_unit_written": "已写入 Gatus 服务文件: {path}",
         "ask_add_admin": "是否添加管理员用户（写入 config.json 的 admin_users）？",
         "ask_admin_names": "管理员用户名（多个用逗号分隔）",
         "admin_invalid": "忽略无效用户名（须为 2-16 位字母/数字/下划线/中文）: {names}",
@@ -266,6 +277,7 @@ TEXT = {
         "ask_local_urls": "Public local URLs local_url (comma separated, can be empty)",
         "invalid_choice": "Invalid choice, try again.",
         "ask_server_name": "Server name deploy.server_name",
+        "ask_deploy_date": "Deploy date deploy.deploy_date (e.g. 2026-12-27, empty hides it)",
         "ask_rate_ip": "Rate limit per IP per minute",
         "ask_rate_user": "Rate limit per username per minute",
         "ask_gen_announce": "Generate a random announce API key (api_keys.announce)?",
@@ -283,6 +295,15 @@ TEXT = {
         "searxng_install_failed": "SearXNG install failed; install manually and set searxng_url in config.json.",
         "searxng_dir_busy": "Directory exists and is not empty (not a SearXNG repo): {path}",
         "searxng_unit_written": "Wrote SearXNG service file: {path}",
+        "ask_gatus_config": "Configure Gatus automatically (needed by the health page)?",
+        "ask_gatus_exists": "Does this machine already have a Gatus instance?",
+        "ask_gatus_port": "Gatus port",
+        "ask_gatus_site_url": "Local site URL to monitor",
+        "gatus_configured": "gatus_url set to {url}",
+        "gatus_installing": "No Gatus found; installing (go install into ~/gatus)...",
+        "gatus_installed": "Gatus installed and configured, gatus_url = {url}",
+        "gatus_install_failed": "Gatus install failed (Go required, or place the binary at ~/gatus/gatus); set gatus_url in config.json manually.",
+        "gatus_unit_written": "Wrote Gatus service file: {path}",
         "ask_add_admin": "Add admin user(s) to config.json admin_users?",
         "ask_admin_names": "Admin usernames (comma separated)",
         "admin_invalid": "Ignoring invalid username(s) (2-16 letters/digits/_/Chinese): {names}",
@@ -379,7 +400,12 @@ def default_config():
     cfg.setdefault("captcha_fixed", "")
     cfg.setdefault("api_keys", {})
     cfg.setdefault("searxng_url", "http://127.0.0.1:8888")
-    cfg.setdefault("deploy", {"server_name": "official", "extra_html": ""})
+    cfg.setdefault("gatus_url", "")
+    deploy_cfg = cfg.get("deploy")
+    if not isinstance(deploy_cfg, dict):
+        deploy_cfg = {"server_name": "official", "extra_html": ""}
+    deploy_cfg.setdefault("deploy_date", "")
+    cfg["deploy"] = deploy_cfg
     return cfg
 
 
@@ -744,6 +770,185 @@ def configure_searxng_flow(config_path, input_fn=input, run_systemctl=True,
     return False
 
 
+# ---- Gatus 自动配置（健康页监控后端）----
+
+GATUS_PORT = 8889
+GATUS_GO_PKG = "github.com/TwiN/gatus/v5@latest"
+
+
+def set_gatus_url(config_path, port):
+    cfg = load_json(config_path, default=None)
+    if not isinstance(cfg, dict):
+        cfg = default_config()
+    url = "http://127.0.0.1:%d" % int(port)
+    cfg["gatus_url"] = url
+    save_json_atomic(config_path, cfg)
+    return url
+
+
+def _yaml_str(value):
+    """把字符串渲染为合法的 YAML 双引号标量（JSON 字符串兼容 YAML）。"""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def default_gatus_endpoints(site_url="http://127.0.0.1:8000/",
+                            extra_urls=None):
+    eps = [{
+        "name": "诺基亚助手",
+        "group": "站点",
+        "url": site_url,
+        "interval": "1m",
+        "conditions": ["[STATUS] == 200"],
+    }]
+    for name, url in (extra_urls or []):
+        if not url:
+            continue
+        eps.append({
+            "name": name,
+            "group": "本机服务",
+            "url": url,
+            "interval": "1m",
+            "conditions": ["[STATUS] == 200"],
+        })
+    return eps
+
+
+def render_gatus_config(gatus_dir, port=GATUS_PORT, endpoints=None,
+                        title="诺基亚助手状态", header="服务状态"):
+    """渲染 Gatus 的 config.yaml：本机监听、sqlite 存储与端点列表。"""
+    gatus_dir = os.path.abspath(os.path.expanduser(gatus_dir))
+    if endpoints is None:
+        endpoints = default_gatus_endpoints()
+    db_path = os.path.join(gatus_dir, "data.db")
+    lines = [
+        "web:",
+        "  address: 127.0.0.1",
+        "  port: %d" % int(port),
+        "ui:",
+        "  title: %s" % _yaml_str(title),
+        "  header: %s" % _yaml_str(header),
+        "storage:",
+        "  type: sqlite",
+        "  path: %s" % _yaml_str(db_path),
+        "endpoints:",
+    ]
+    for ep in endpoints:
+        lines.append("  - name: %s" % _yaml_str(ep.get("name", "")))
+        lines.append("    group: %s" % _yaml_str(ep.get("group", "")))
+        lines.append("    url: %s" % _yaml_str(ep.get("url", "")))
+        lines.append("    interval: %s" % _yaml_str(ep.get("interval", "1m")))
+        lines.append("    conditions:")
+        for cond in ep.get("conditions") or ["[STATUS] == 200"]:
+            lines.append("      - %s" % _yaml_str(cond))
+    return "\n".join(lines) + "\n"
+
+
+def render_gatus_unit(gatus_dir):
+    gatus_dir = os.path.abspath(os.path.expanduser(gatus_dir))
+    binary = os.path.join(gatus_dir, "gatus")
+    config_path = os.path.join(gatus_dir, "config.yaml")
+    return (
+        "[Unit]\n"
+        "Description=Gatus status dashboard\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "WorkingDirectory=%s\n"
+        "Environment=GATUS_CONFIG_PATH=%s\n"
+        "ExecStart=%s\n"
+        "Restart=on-failure\n"
+        "RestartSec=5\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    ) % (gatus_dir, config_path, shlex.quote(binary))
+
+
+def install_gatus(gatus_dir=None, port=GATUS_PORT,
+                  site_url="http://127.0.0.1:8000/", extra_urls=None,
+                  endpoints=None, title="诺基亚助手状态", header="服务状态",
+                  runner=None, run_systemctl=True, enable=True,
+                  unit_dir=None):
+    """把 Gatus 装到 ~/gatus：二进制、config.yaml 与 systemd 用户服务。"""
+    run = runner or _run_cmd
+    if not gatus_dir:
+        gatus_dir = os.path.join(os.path.expanduser("~"), "gatus")
+    gatus_dir = os.path.abspath(os.path.expanduser(gatus_dir))
+    try:
+        os.makedirs(gatus_dir, exist_ok=True)
+    except OSError:
+        return False
+    binary = os.path.join(gatus_dir, "gatus")
+    if not os.path.isfile(binary):
+        found = shutil.which("gatus")
+        if found:
+            try:
+                shutil.copy2(found, binary)
+            except OSError:
+                return False
+        else:
+            if not run(["env", "GOBIN=" + gatus_dir, "go", "install",
+                        GATUS_GO_PKG]):
+                return False
+        if not os.path.isfile(binary):
+            return False
+    try:
+        os.chmod(binary, 0o755)
+    except OSError:
+        pass
+    if endpoints is None:
+        endpoints = default_gatus_endpoints(site_url, extra_urls)
+    config_text = render_gatus_config(gatus_dir, port, endpoints,
+                                      title=title, header=header)
+    try:
+        with open(os.path.join(gatus_dir, "config.yaml"), "w",
+                  encoding="utf-8") as f:
+            f.write(config_text)
+    except OSError:
+        return False
+    unit_dir = unit_dir or systemd_user_dir()
+    os.makedirs(unit_dir, exist_ok=True)
+    unit_path = os.path.join(unit_dir, "gatus.service")
+    with open(unit_path, "w", encoding="utf-8") as f:
+        f.write(render_gatus_unit(gatus_dir))
+    try:
+        os.chmod(unit_path, 0o644)
+    except OSError:
+        pass
+    print(t("gatus_unit_written", path=unit_path))
+    if run_systemctl:
+        _run_systemctl(["daemon-reload"])
+        if enable:
+            _run_systemctl(["enable", "--now", "gatus.service"])
+    return True
+
+
+def configure_gatus_flow(config_path, input_fn=input, run_systemctl=True,
+                         runner=None, site_url="http://127.0.0.1:8000/",
+                         gatus_dir=None, unit_dir=None):
+    if not ask_yes_no(t("ask_gatus_config"), False, input_fn=input_fn):
+        return False
+    if ask_yes_no(t("ask_gatus_exists"), True, input_fn=input_fn):
+        port = ask_int(t("ask_gatus_port"), GATUS_PORT, input_fn=input_fn)
+        url = set_gatus_url(config_path, port)
+        print(t("gatus_configured", url=url))
+        return True
+    port = ask_int(t("ask_gatus_port"), GATUS_PORT, input_fn=input_fn)
+    site_url = ask(t("ask_gatus_site_url"), site_url,
+                   input_fn=input_fn).strip() or site_url
+    cfg = load_json(config_path, default=None) or {}
+    searxng = cfg.get("searxng_url") if isinstance(cfg, dict) else ""
+    extra = [("SearXNG", searxng)] if searxng else []
+    print(t("gatus_installing"))
+    if install_gatus(gatus_dir, port, site_url=site_url, extra_urls=extra,
+                     runner=runner, run_systemctl=run_systemctl,
+                     unit_dir=unit_dir):
+        url = set_gatus_url(config_path, port)
+        print(t("gatus_installed", url=url))
+        return True
+    print(t("gatus_install_failed"))
+    return False
+
+
 # ---- JSON 路径与类型转换（编辑器后端）----
 
 def _split_path(path):
@@ -1020,6 +1225,10 @@ def _init_config_data(input_fn=input):
             val["server_name"] = ask(
                 t("ask_server_name"), val.get("server_name", "official"),
                 input_fn=input_fn)
+            val["deploy_date"] = ask(
+                t("ask_deploy_date"),
+                val.get("deploy_date") or datetime.date.today().isoformat(),
+                input_fn=input_fn).strip()
         elif key == "rate_limit":
             base = example.get("rate_limit") or {}
             val = {
@@ -1109,6 +1318,8 @@ def init_flow(base_dir=BASE_DIR, input_fn=input, run_systemctl=True):
 
     configure_searxng_flow(config_path, input_fn=input_fn,
                            run_systemctl=run_systemctl)
+    configure_gatus_flow(config_path, input_fn=input_fn,
+                         run_systemctl=run_systemctl)
 
     if ask_yes_no(t("ask_add_admin"), True, input_fn=input_fn):
         raw = ask(t("ask_admin_names"), "", input_fn=input_fn)

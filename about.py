@@ -63,11 +63,13 @@ def _deploy():
     except (OSError, ValueError):
         d = None
     if not isinstance(d, dict):
-        return {"server_name": "", "extra_html": ""}
+        return {"server_name": "", "deploy_date": "", "extra_html": ""}
     name = d.get("server_name")
     extra = d.get("extra_html")
+    date = d.get("deploy_date")
     return {
         "server_name": name.strip() if isinstance(name, str) else "",
+        "deploy_date": date.strip() if isinstance(date, str) else "",
         "extra_html": extra.strip() if isinstance(extra, str) else "",
     }
 

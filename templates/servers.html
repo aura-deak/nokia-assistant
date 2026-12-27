@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}服务器与节点列表 - 诺基亚助手{% endblock %}
 {% block body %}
-<p>[{% if accept %}<a href="/servers/apply">申请新服务器</a>{% else %}本服务器不受理新登记{% endif %}] [<a href="/servers/migrate">数据迁移指南</a>]</p>
+<p>[{% if accept %}<a href="/servers/apply">申请新服务器</a>{% else %}本服务器不受理新登记{% endif %}] [<a href="/servers/migrate">数据迁移指南</a>] [<a href="/status">服务状态</a>]</p>
 {% if admin %}<p>[<a href="/servers/admin">申请管理</a>]</p>{% endif %}
 <h2>服务器与节点列表</h2>
 <p>列表由各服主自行登记，审核仅核对登记信息，不保证服务器安全，请自行判断。</p>

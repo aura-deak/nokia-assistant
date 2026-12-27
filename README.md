@@ -180,8 +180,24 @@ python3 deploy.py
 
 脚本只用 Python 标准库，启动先选中英文或中文，主菜单有两项：
 
-- **初始化**：检查并安装依赖（uv 优先、venv + pip 兜底）→ 交互生成 `config.json`（按 `deploy_meta.json` 逐项显示语义说明并询问是否添加该键：`deploy` 问服务器名、`rate_limit` 问限流次数、`api_keys` 问是否随机生成 `announce`/`feedback`，`browse` 分别选浏览策略（robots.txt，宽松/严格）与网络安全策略（SSRF/端口/代理，宽松/严格/最严格）预设，`sync` 按角色预设（独立实例/主服务器/只读根/镜像分发/纯消费镜像）填写，其余项确认添加即填入示例值，拒绝则省略该键走代码默认）和 `data/api_keys.json`（权限 600，可填模型密钥）→ 可选自动配置 SearXNG：询问本机是否已有 SearXNG 实例，有则询问部署端口并写入 `searxng_url`；没有则从源码克隆到 `~/searxng`（git clone + venv + pip install，清华镜像）、改写 `searx/settings.yml`（随机 `secret_key`、端口 8888、`formats` 加 `json`）、写入 `searxng.service` 用户服务并配置 `searxng_url` → 询问是否把用户名加入 `admin_users`（账号仍需在网页注册）→ 询问是否添加 systemd 用户服务。加服务时会询问 gunicorn 运行配置：监听地址、端口、worker 数（默认 1，多 worker 会提示进程内缓存/锁不一致风险）、线程数（默认 4，gthread）、超时秒数与日志文件，然后写入 `~/.config/systemd/user/nokia-assistant.service`（`ExecStart` 执行 `.venv/bin/gunicorn ... app:app`）并可选现在启用启动。
+- **初始化**：检查并安装依赖（uv 优先、venv + pip 兜底）→ 交互生成 `config.json`（按 `deploy_meta.json` 逐项显示语义说明并询问是否添加该键：`deploy` 问服务器名、`rate_limit` 问限流次数、`api_keys` 问是否随机生成 `announce`/`feedback`，`browse` 分别选浏览策略（robots.txt，宽松/严格）与网络安全策略（SSRF/端口/代理，宽松/严格/最严格）预设，`sync` 按角色预设（独立实例/主服务器/只读根/镜像分发/纯消费镜像）填写，其余项确认添加即填入示例值，拒绝则省略该键走代码默认）和 `data/api_keys.json`（权限 600，可填模型密钥）→ 可选自动配置 SearXNG：询问本机是否已有 SearXNG 实例，有则询问部署端口并写入 `searxng_url`；没有则从源码克隆到 `~/searxng`（git clone + venv + pip install，清华镜像）、改写 `searx/settings.yml`（随机 `secret_key`、端口 8888、`formats` 加 `json`）、写入 `searxng.service` 用户服务并配置 `searxng_url` → 可选自动配置 Gatus（健康页 `/status` 的监控后端）：询问本机是否已有 Gatus 实例，有则询问端口并写入 `gatus_url`；没有则安装到 `~/gatus`（目录里已有可执行文件则复用，否则 `go install github.com/TwiN/gatus/v5@latest` 并放入 `~/gatus/gatus`）、生成 `~/gatus/config.yaml`（监听 `127.0.0.1:8889`、sqlite 存 `~/gatus/data.db`，默认监控本机站点与已配置的 SearXNG）、写入 `gatus.service` 用户服务并配置 `gatus_url` → 询问是否把用户名加入 `admin_users`（账号仍需在网页注册）→ 询问是否添加 systemd 用户服务。加服务时会询问 gunicorn 运行配置：监听地址、端口、worker 数（默认 1，多 worker 会提示进程内缓存/锁不一致风险）、线程数（默认 4，gthread）、超时秒数与日志文件，然后写入 `~/.config/systemd/user/nokia-assistant.service`（`ExecStart` 执行 `.venv/bin/gunicorn ... app:app`）并可选现在启用启动。
 - **编辑配置文件**：交互式修改 `config.json` 和 `data/api_keys.json`，按当前值类型校验输入（布尔、整数、列表、JSON 对象），密钥字段显示掩码，每次保存原子写回。每项显示语义化的名称与说明（来自 `deploy_meta.json`，中英双语，未收录的项回退显示原始路径）。
+
+### Docker 一键部署
+
+不想装 systemd/依赖时可用 Docker Compose 一次启动站点 + Gatus：
+
+```sh
+docker compose up -d --build
+```
+
+- 站点：`http://<主机>:8000/`；Gatus 管理界面只绑本机 `127.0.0.1:8889`（容器内 8080），健康页 `/status` 经 `http://gatus:8080` 读取状态。
+- 首次启动自动从 example 生成配置：`./config/config.json`（持久化配置，另有 `secret.key`）、`./data/api_keys.json`（权限 600）与 `./data/` 下的 SQLite/小说文件。在 `./config/config.json` 里写 `admin_users`、`api_keys` 等后重启生效（`gatus_url` 等热读项免重启）。
+- Gatus 配置在 `./gatus/config.yaml`（sqlite 存 `./gatus/data.db`），默认监控 `http://nokia-assistant:8000/`；改完执行 `docker compose restart gatus`。`docker-compose.yml` 里的 `GATUS_URL` 环境变量只在容器启动时覆盖 `config.json` 的 `gatus_url`。
+- 升级：`git pull && docker compose up -d --build`。
+- 备份：打包 `./config`、`./data`、`./gatus` 三个目录即可（含账号、小说、密钥与监控历史）。
+
+裸机部署（`python3 deploy.py`，含 SearXNG/Gatus systemd 用户服务）与 Docker 部署二选一即可。
 
 ## 配置
 
@@ -216,7 +232,8 @@ python3 deploy.py
 - `captcha_fixed`：填了就用固定验证码，只给测试用，正式部署留空。
 - `api_keys`：带鉴权 API 的密钥组。`announce` 供 `POST /api/announce` 发布公告、`feedback` 供 `GET/DELETE /api/feedback` 拉取与删除反馈（GitHub Actions 用），不配即对应 API 一律 401。
 - `sync`：服务器列表分发与同步配置（`sync_paused`、`syncable`、`sync_url`、`accept_applications`、`local_url`），角色对照与同步协议见上文「服务器列表分发：拥护式（软中心式）架构」；旧版 `servers` 节已废弃，首次加载会迁移到 `data/servers.json`。
-- `deploy`：部署信息，显示在关于页的「部署信息」节，每次请求热读。`server_name` 为服务器名称（如 `official`）；`extra_html` 为拓展信息，按 HTML 原样输出（配置为本地可信内容），可放致谢、部署说明等。
+- `gatus_url`：Gatus API 基址（热读，如 `http://127.0.0.1:8889`），健康页 `/status` 用它拉取各端点状态；留空则健康页只提示未配置。
+- `deploy`：部署信息，显示在关于页的「部署信息」节，每次请求热读。`server_name` 为服务器名称（如 `official`）；`deploy_date` 为部署日期（如 `2026-12-27`），关于页显示「该服务器于...部署」，健康页 `/status` 显示「自...开始检测以来」，留空不显示；`extra_html` 为拓展信息，按 HTML 原样输出（配置为本地可信内容），可放致谢、部署说明等。
 
 `data/api_keys.json` 放内置模型的地址和密钥，`api_keys.example.json` 里有完整结构：`free_groups` 是数组，每组一个 `base_url`、一个 `api_key` 和一个 `models` 列表，可加 `"default": true` 把该组排到最前并作为默认模型（组顺序与默认完全由配置决定，代码不按厂商名判断）；`magpie` 是一组同样的字段。文件权限建议 600。
 
@@ -265,6 +282,9 @@ ratelimit.py  IP 与用户名限流
 announce.py   公告（主页摘要 + /announcements 列表 + 鉴权 API）
 feedback.py   意见反馈（设置页提交、管理员查看/删除 + 鉴权 API）
 features.py   全部功能页（/features）
+health.py     极简健康页 /status：读取 Gatus API 展示端点状态
+Dockerfile / docker-compose.yml / docker-entrypoint.sh / gatus/  Docker 一键部署（站点 + Gatus）
+deploy.py     部署脚本：初始化/自动配置 SearXNG 与 Gatus/配置编辑器
 settings.py   设置页：底栏显隐、偏好模型、反馈、隐私密码、备份/恢复/注销
 secure.py     隐私密码加密原语（PBKDF2 + 流加密 + HMAC）
 mdrender.py   服务端 Markdown 渲染（AI 回复）

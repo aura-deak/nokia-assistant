@@ -481,7 +481,8 @@ with _tempfile.TemporaryDirectory() as _td:
         input_fn=lambda _p="": next(_ans, "n"))
     check("初始化可拒绝全部配置项", _cfg_sel == {}, _cfg_sel)
     _ans2 = iter(["y", "n", "y", "120", "60", "n", "y", "1", "1", "n",
-                  "y", "2", "https://a.example.com, https://b.example.com",
+                  "y", "y", "2",
+                  "https://a.example.com, https://b.example.com",
                   "n", "n", "y", "y", "y"])
     _cfg_sel2 = _deploy._init_config_data(
         input_fn=lambda _p="": next(_ans2, "n"))
@@ -491,6 +492,7 @@ with _tempfile.TemporaryDirectory() as _td:
                                           "user_per_minute": 60}
           and "browse" in _cfg_sel2 and "deploy" not in _cfg_sel2
           and "test_size" not in _cfg_sel2
+          and _cfg_sel2.get("gatus_url") == ""
           and "api_keys" in _cfg_sel2
           and set(_cfg_sel2["api_keys"]) <= {"announce", "feedback"},
           sorted(_cfg_sel2))
@@ -506,7 +508,7 @@ with _tempfile.TemporaryDirectory() as _td:
               "local_url": ["https://a.example.com",
                             "https://b.example.com"]},
           _cfg_sel2.get("sync"))
-    _ans3 = iter(["n", "n", "n", "n", "n", "n", "y", "4",
+    _ans3 = iter(["n", "n", "n", "n", "n", "n", "n", "y", "4",
                   "https://root.example.com", "", "n", "n", "n"])
     _cfg_sel3 = _deploy._init_config_data(
         input_fn=lambda _p="": next(_ans3, "n"))
@@ -558,6 +560,69 @@ with _tempfile.TemporaryDirectory() as _td:
           "searx.webapp" in _sx_unit
           and "SEARXNG_SETTINGS_PATH" in _sx_unit
           and "searxng" in _sx_unit, _sx_unit[:150])
+    # Gatus 自动配置辅助函数
+    _deploy.set_gatus_url(_cfg_p, 8899)
+    check("部署写入gatus_url",
+          _deploy.load_json(_cfg_p)["gatus_url"] == "http://127.0.0.1:8899",
+          _deploy.load_json(_cfg_p).get("gatus_url"))
+    _gd = os.path.join(_td, "gatus")
+    _g_eps = [{"name": "站点", "group": "连通性", "url": "http://a/",
+               "interval": "1m", "conditions": ["[STATUS] == 200"]},
+              {"name": "隧道", "group": "连通性",
+               "url": "tcp://127.0.0.1:1", "interval": "1m",
+               "conditions": ["[CONNECTED] == true"]}]
+    _g_cfg = _deploy.render_gatus_config(_gd, port=8899, endpoints=_g_eps,
+                                         title="标题", header="页头")
+    check("部署Gatus配置内容",
+          "port: 8899" in _g_cfg and "type: sqlite" in _g_cfg
+          and os.path.join(_gd, "data.db") in _g_cfg
+          and "http://a/" in _g_cfg
+          and "tcp://127.0.0.1:1" in _g_cfg
+          and "[CONNECTED] == true" in _g_cfg
+          and "标题" in _g_cfg, _g_cfg[:250])
+    _g_unit = _deploy.render_gatus_unit(_gd)
+    check("部署Gatus服务单元内容",
+          "GATUS_CONFIG_PATH" in _g_unit
+          and os.path.join(_gd, "gatus") in _g_unit
+          and os.path.join(_gd, "config.yaml") in _g_unit
+          and "WorkingDirectory=" + _gd in _g_unit, _g_unit[:250])
+    _it = iter(["y", "y", "8900"])
+    _deploy.configure_gatus_flow(_cfg_p, input_fn=lambda p: next(_it, "0"),
+                                 run_systemctl=False)
+    check("部署Gatus已有实例写端口",
+          _deploy.load_json(_cfg_p)["gatus_url"]
+          == "http://127.0.0.1:8900",
+          _deploy.load_json(_cfg_p).get("gatus_url"))
+    _g_run = []
+    _g_dir2 = os.path.join(_td, "gatus2")
+    _g_ud = os.path.join(_td, "gatus_units")
+
+    def _fake_gatus_runner(cmd, cwd=None):
+        _g_run.append(cmd)
+        if "go" in cmd:
+            gobin = [x for x in cmd if x.startswith("GOBIN=")][0].split("=", 1)[1]
+            os.makedirs(gobin, exist_ok=True)
+            with open(os.path.join(gobin, "gatus"), "w") as _gf:
+                _gf.write("#!/bin/sh\n")
+        return True
+
+    check("部署安装Gatus落盘",
+          _deploy.install_gatus(_g_dir2, port=8899,
+                                site_url="http://127.0.0.1:8000/",
+                                extra_urls=[("SearXNG",
+                                             "http://127.0.0.1:8888")],
+                                runner=_fake_gatus_runner,
+                                run_systemctl=False, unit_dir=_g_ud)
+          and os.path.isfile(os.path.join(_g_dir2, "gatus"))
+          and os.path.isfile(os.path.join(_g_dir2, "config.yaml"))
+          and os.path.isfile(os.path.join(_g_ud, "gatus.service"))
+          and "SearXNG" in open(os.path.join(_g_dir2, "config.yaml"),
+                                encoding="utf-8").read(),
+          _g_run)
+    _g_fail = _deploy.install_gatus(
+        os.path.join(_td, "gatus3"), runner=lambda c, cwd=None: False,
+        run_systemctl=False, unit_dir=_g_ud)
+    check("部署安装Gatus失败返回False", _g_fail is False, _g_fail)
 
     # ---- 2b. 五子棋后端函数 ----
     import game as _game
@@ -1717,7 +1782,8 @@ r = s.post(BASE + "/settings/nav",
 hidden = qv("SELECT hidden FROM nav_prefs WHERE user_id=?", (uid,))
 check("底栏显隐保存成功",
       r.status_code == 200
-      and set((hidden or "").split(",")) == {"dict", "game", "rss", "test", "weather"},
+      and set((hidden or "").split(",")) == {
+          "dict", "game", "rss", "status", "test", "weather"},
       hidden)
 _con = _conn()
 try:
@@ -1726,7 +1792,7 @@ finally:
     _con.close()
 check("隐藏功能不再可见", vis == ["browse", "ai", "novel"], vis)
 r = s.post(BASE + "/settings/nav",
-           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game", "test"]},
+           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game", "test", "status"]},
            allow_redirects=False)
 check("底栏功能已恢复",
       r.status_code == 200
@@ -1880,10 +1946,23 @@ _lic = dict(_about._licenses())
 check("关于页依赖许可后端读取",
       _lic.get("Flask") in ("BSD-3-Clause", "MIT")
       and any(v for v in _lic.values()), list(_lic.items())[:2])
+_cfg_before_date = open(CFG_PATH, encoding="utf-8").read()
+_cfg_obj_date = json.loads(_cfg_before_date)
+_cfg_obj_date["deploy"] = {
+    "server_name": "official", "deploy_date": "2026-01-02",
+    "extra_html": '<p>特别感谢 <a href="https://frp.starryfrp.com/">StarryFRP</a>。</p>'}
+with open(CFG_PATH, "w", encoding="utf-8") as _f:
+    json.dump(_cfg_obj_date, _f, ensure_ascii=False)
 _dep = _about._deploy()
 check("关于页部署信息后端读取",
       _dep["server_name"] == "official"
+      and _dep["deploy_date"] == "2026-01-02"
       and "StarryFRP" in _dep["extra_html"], _dep)
+import health as _health
+check("健康页部署日期后端读取",
+      _health.deploy_date() == "2026-01-02", _health.deploy_date())
+with open(CFG_PATH, "w", encoding="utf-8") as _f:
+    _f.write(_cfg_before_date)
 
 # 浏览页自定义快捷入口（数据库）
 r = s.post(BASE + "/browse/links/add",
@@ -2373,6 +2452,94 @@ _ok_m, _err_m = _sv.maybe_sync(_t0)
 check("maybe_sync到点触发同步", _ok_m and _err_m == "", (_ok_m, _err_m))
 check("maybe_sync同日不重复",
       _sv.maybe_sync(_t0 + 60) == (False, "done"), "")
+
+# ---- 8d. 健康页（Gatus API 后端）----
+import health as _health
+from http.server import BaseHTTPRequestHandler as _BH, HTTPServer as _HS2
+
+_gatus_holder = {}
+_gatus_hits = []
+
+
+class _GatusSite(_BH):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        _gatus_hits.append(self.path)
+        body = _gatus_holder.get("body", b"[]")
+        self.send_response(_gatus_holder.get("status", 200))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+_gatus_srv = _HS2(("127.0.0.1", 5804), _GatusSite)
+_th.Thread(target=_gatus_srv.serve_forever, daemon=True).start()
+time.sleep(0.2)
+
+_gatus_holder["status"] = 200
+_gatus_holder["body"] = json.dumps([
+    {"name": "站点", "group": "连通性",
+     "results": [{"success": True, "duration": 120000000,
+                  "timestamp": "2026-01-02T03:04:04Z"},
+                 {"success": False, "duration": 10000000,
+                  "timestamp": "2026-01-02T03:04:04Z"},
+                 {"success": True, "duration": 120000000,
+                  "timestamp": "2026-01-02T03:04:05Z"}]},
+    {"name": "隧道", "group": "连通性",
+     "results": [{"success": False, "duration": 5000000,
+                  "timestamp": "2026-01-02T03:04:06Z"}]},
+    {"name": "缺结果", "group": "连通性", "results": []},
+]).encode()
+_items, _err = _health._fetch_statuses("http://127.0.0.1:5804")
+check("健康页读取Gatus状态并归一化",
+      _err == "" and _items and len(_items) == 3
+      and _items[0]["state"] == "正常" and _items[0]["ok"] is True
+      and _items[0]["duration"] == "120ms"
+      and _items[0]["uptime"] == "66.7%"
+      and _items[1]["state"] == "异常" and _items[1]["ok"] is False
+      and _items[1]["uptime"] == "0.0%"
+      and _items[2]["state"] == "未知"
+      and _items[2]["uptime"] == ""
+      and any(p == "/api/v1/endpoints/statuses" for p in _gatus_hits),
+      (_items, _gatus_hits))
+_gatus_holder["body"] = b'{"not": "a list"}'
+_check_bad, _err_bad = _health._fetch_statuses("http://127.0.0.1:5804")
+check("健康页Gatus返回非列表报错不抛异常",
+      _check_bad is None and bool(_err_bad), _err_bad)
+_gatus_holder["status"] = 500
+_gatus_holder["body"] = b"err"
+_check_500, _err_500 = _health._fetch_statuses("http://127.0.0.1:5804")
+check("健康页Gatus 500报错不抛异常",
+      _check_500 is None and "500" in _err_500, _err_500)
+_check_down, _err_down = _health._fetch_statuses("http://127.0.0.1:1")
+check("健康页Gatus不可达报错不抛异常",
+      _check_down is None and bool(_err_down), _err_down)
+_gatus_holder["status"] = 200
+_gatus_holder["body"] = json.dumps([
+    {"name": "站点", "group": "连通性",
+     "results": [{"success": True, "duration": 1000000,
+                  "timestamp": "2026-01-02T03:04:05Z"}]},
+]).encode()
+write_cfg(gatus_url="http://127.0.0.1:5804")
+r = requests.get(BASE + "/status")
+check("健康页配置Gatus时返回200且禁缓存",
+      r.status_code == 200
+      and "no-store" in r.headers.get("Cache-Control", ""), r.status_code)
+_gatus_holder["body"] = b"bad"
+r = requests.get(BASE + "/status")
+check("健康页Gatus异常时仍返回200",
+      r.status_code == 200
+      and "no-store" in r.headers.get("Cache-Control", ""), r.status_code)
+write_cfg()
+r = requests.get(BASE + "/status")
+check("健康页未配置Gatus时返回200",
+      r.status_code == 200
+      and "no-store" in r.headers.get("Cache-Control", ""), r.status_code)
+_health_cfg = _health.gatus_url()
+check("健康页未配置时gatus_url为空", _health_cfg == "", _health_cfg)
 
 # 恢复 servers.json
 if _orig_servers is None:

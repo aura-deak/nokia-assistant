@@ -25,6 +25,7 @@ import about
 import features
 import settings
 import servers
+import health
 import ratelimit
 
 # 活跃度记录：每个用户最多 5 分钟落一次库，避免高频写
@@ -102,6 +103,7 @@ def create_app():
     app.register_blueprint(features.bp)
     app.register_blueprint(settings.bp)
     app.register_blueprint(servers.bp)
+    app.register_blueprint(health.bp)
     servers.start_scheduler()
 
     @app.route("/")
