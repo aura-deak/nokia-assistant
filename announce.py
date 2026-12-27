@@ -52,6 +52,12 @@ def _list_page(db, page, reader_key=None):
     return rows, page, total_pages, total
 
 
+def _all_announcements(db):
+    """全部公告（含已读），新在前，不分页。"""
+    return db.execute(
+        "SELECT * FROM announcements ORDER BY id DESC").fetchall()
+
+
 def _unread_all(db, reader_key):
     """当前读者（登录用户或游客）的全部未读公告，新在前，不分页。"""
     return db.execute(
@@ -124,12 +130,11 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """公告栏：不分页，列出当前用户（含游客）全部未读公告的标题。"""
+    """全部公告页：不分页，列出全部公告（无论是否已读）的标题。"""
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
-    reader_key = _reader_key(user)
-    rows = _unread_all(db, reader_key)
+    rows = _all_announcements(db)
     counts = _read_counts(db, [r["id"] for r in rows])
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements.html", anns=rows, titles=titles,

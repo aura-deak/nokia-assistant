@@ -1936,11 +1936,16 @@ _con = _conn()
 try:
     _all_unread = _announce._unread_all(_con, "test:reader")
     _all_other = _announce._unread_all(_con, "test:other")
+    _all_rows = _announce._all_announcements(_con)
 finally:
     _con.close()
 check("公告栏返回读者全部未读公告",
       all(r["id"] != aidm for r in _all_unread)
       and any(r["id"] == aidm for r in _all_other), "")
+check("全部公告页返回所有公告含已读",
+      any(r["id"] == aidm for r in _all_rows)
+      and len(_all_rows) == qv("SELECT COUNT(*) FROM announcements"),
+      (len(_all_rows), qv("SELECT COUNT(*) FROM announcements")))
 check("主页未读公告栏可访问",
       _reader_guest.get(BASE + "/").status_code == 200, "")
 ann_content = "改后正文" + SUFFIX
