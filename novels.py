@@ -1,6 +1,7 @@
 """云小说：上传 TXT，服务端检测章节；登录看自己的书架，
 任何人凭分享链接（/n/随机码）即可阅读，页面按字符数分页保持小巧。"""
 
+import html as html_mod
 import json
 import os
 import re
@@ -375,12 +376,22 @@ def delete(nid):
 
 
 def _snapshot_response(html_bytes, filename, url=SNAPSHOT_URL):
-    """把 HTML 正文包装成诺基亚快照，作为 .html 附件下发。"""
+    """把 HTML 正文包装成诺基亚快照，作为 .html 附件下发。
+
+    Content-Disposition 只能 ASCII：文件名含非 ASCII（中文标题）时
+    用 filename* 编码，并保持 filename 为纯 ASCII 兜底。"""
     data = create_snapshot(html_bytes, url=url)
     resp = make_response(data)
     resp.headers["Content-Type"] = "application/octet-stream"
-    resp.headers["Content-Disposition"] = (
-        'attachment; filename="%s.html"' % (filename or "novel"))
+    name = (filename or "novel").strip() or "novel"
+    try:
+        name.encode("ascii")
+        resp.headers["Content-Disposition"] = 'attachment; filename="%s.html"' % name
+    except UnicodeEncodeError:
+        from urllib.parse import quote
+        resp.headers["Content-Disposition"] = (
+            "attachment; filename=\"snapshot.html\"; filename*=utf-8''%s.html"
+            % quote(name, safe=""))
     return resp
 
 

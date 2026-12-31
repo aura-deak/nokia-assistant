@@ -210,9 +210,11 @@ def create_app():
         return msg_page("内容过大", ["上传的文件超出限制（16MB）。"], back="/"), 413
 
     @app.errorhandler(500)
-    def server_error(_e):
+    def server_error(e):
         from helpers import msg_page
-        return msg_page("服务器开小差了", ["请返回重试。"], back="/"), 500
+        detail = "%s: %s" % (type(e).__name__, e) if e else "请返回重试。"
+        return msg_page("服务器开小差了", [detail[:200], "请返回重试。"],
+                        back="/"), 500
 
     return app
 
