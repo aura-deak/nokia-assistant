@@ -144,6 +144,14 @@ CREATE TABLE IF NOT EXISTS sync_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS countdowns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    target TEXT NOT NULL,
+    repeat TEXT DEFAULT 'none',
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -245,3 +253,11 @@ def _migrate(con):
     acols = [r[1] for r in con.execute("PRAGMA table_info(ai_settings)")]
     if "pref_model" not in acols:
         con.execute("ALTER TABLE ai_settings ADD COLUMN pref_model TEXT DEFAULT ''")
+    con.execute("""CREATE TABLE IF NOT EXISTS countdowns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        target TEXT NOT NULL,
+        repeat TEXT DEFAULT 'none',
+        created_at TEXT NOT NULL
+    )""")

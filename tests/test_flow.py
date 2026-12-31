@@ -1,6 +1,7 @@
 """端到端后端测试：只验证 HTTP 状态码、重定向、响应头、数据库/文件副作用
 与后端函数行为；不测试页面元素、页面文案、样式、布局或页面体积。"""
 
+import datetime
 import io
 import json
 import os
@@ -16,7 +17,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import helpers as import_helpers
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("TEST_BASE", "http://127.0.0.1:8000")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 DB_PATH = os.path.join(BASE_DIR, "data", "nokia.db")
@@ -1775,6 +1776,87 @@ finally:
     _feed_srv.shutdown()
     _feed_srv.server_close()
 
+# ---- 6d. 倒计日（数据库 + 日期计算函数）----
+import countdown as _countdown
+_con = _conn()
+try:
+    _con.execute("DELETE FROM countdowns WHERE user_id=?", (uid,))
+    _con.commit()
+finally:
+    _con.close()
+r = requests.get(BASE + "/countdown", allow_redirects=False)
+check("未登录进不了倒计日页", r.status_code in (302, 308), r.status_code)
+check("倒计日页后端可访问", s.get(BASE + "/countdown").status_code == 200, "")
+
+_today = datetime.date.today()
+r = s.post(BASE + "/countdown/add", data={"name": "  ", "date": "2027-01-01",
+                                          "repeat": "none"}, allow_redirects=True)
+check("倒计日空名称被拦",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?", (uid,)) == 0, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "坏日期", "date": "2027/01/01",
+                                          "repeat": "none"}, allow_redirects=True)
+check("倒计日坏日期被拦",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?", (uid,)) == 0, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "新年",
+                                          "date": (_today + datetime.timedelta(days=10)).strftime("%Y-%m-%d"),
+                                          "repeat": "bad"}, allow_redirects=False)
+check("倒计日新增成功（未知周期退化为单次）",
+      r.status_code == 302, r.status_code)
+crow = q1("SELECT * FROM countdowns WHERE user_id=? ORDER BY id DESC", (uid,))
+check("倒计日落库正确",
+      crow is not None and crow["name"] == "新年"
+      and crow["repeat"] == "none", dict(crow) if crow else None)
+cid1 = crow["id"] if crow else 0
+r = s.post(BASE + "/countdown/add", data={"name": "农历生日",
+                                          "date": "2000-08-15",
+                                          "repeat": "lunar"}, allow_redirects=False)
+cid2 = qv("SELECT id FROM countdowns WHERE user_id=? ORDER BY id DESC", (uid,))
+check("倒计日农历条目新增成功", r.status_code == 302 and cid2 > cid1, r.status_code)
+
+_dist = _countdown._distance(datetime.date(2000, 8, 15),
+                             datetime.date(2026, 12, 31), "lunar")
+_lmd = _countdown._lunar_md(datetime.date(2000, 8, 15))
+_lunar_expect = _countdown._lunar_to_solar(2027, _lmd[0], _lmd[1], False)
+check("农历每年计算下一年的对应日",
+      _dist[0] == _lunar_expect and _dist[1].startswith("还有"),
+      (_dist, _lmd, _lunar_expect))
+_d2 = _countdown._distance(datetime.date(2026, 1, 1), datetime.date(2026, 1, 1),
+                           "none")
+check("单次当天显示就是今天", _d2[1] == "就是今天" and not _d2[2], _d2)
+_d3 = _countdown._distance(datetime.date(2025, 1, 1), datetime.date(2026, 1, 1),
+                           "none")
+check("单次过去显示已过天数", _d3[1] == "已过 365 天" and _d3[2], _d3)
+_d4 = _countdown._next_occurrence(datetime.date(2026, 1, 31),
+                                  datetime.date(2026, 2, 28), "month")
+check("月重复大日在2月收拢", _d4 == datetime.date(2026, 2, 28), _d4)
+r = s.get(BASE + "/countdown?pid=%d" % cid2, allow_redirects=False)
+check("倒计日详情页可访问", r.status_code == 200, r.status_code)
+r = s.post(BASE + "/countdown/edit/%d" % cid1,
+           data={"name": "新年改", "date": (_today + datetime.timedelta(days=20)).strftime("%Y-%m-%d"),
+                 "repeat": "year"}, allow_redirects=False)
+erow = q1("SELECT * FROM countdowns WHERE id=?", (cid1,))
+check("倒计日修改成功",
+      r.status_code == 302 and erow["name"] == "新年改"
+      and erow["repeat"] == "year", dict(erow) if erow else r.status_code)
+r = s.post(BASE + "/countdown/edit/%d" % cid1,
+           data={"name": "", "date": "2027-01-01"}, allow_redirects=True)
+check("倒计日改空名称被拦",
+      r.status_code == 200
+      and q1("SELECT name FROM countdowns WHERE id=?", (cid1,))["name"]
+      == "新年改", r.status_code)
+r = s.get(BASE + "/countdown/del/%d" % cid1, allow_redirects=False)
+check("倒计日删除成功",
+      r.status_code == 302
+      and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid1,)) == 0,
+      r.status_code)
+r = s.get(BASE + "/countdown/del/%d" % (cid2 + 999), allow_redirects=False)
+check("倒计日删别人的没删掉",
+      r.status_code == 302
+      and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid2,)) == 1,
+      r.status_code)
+
 # ---- 7a. 设置页：底栏功能显隐（数据库 + 后端函数）----
 import settings as _settings
 r = s.post(BASE + "/settings/nav",
@@ -1783,7 +1865,7 @@ hidden = qv("SELECT hidden FROM nav_prefs WHERE user_id=?", (uid,))
 check("底栏显隐保存成功",
       r.status_code == 200
       and set((hidden or "").split(",")) == {
-          "dict", "game", "rss", "status", "test", "weather"},
+          "dict", "game", "rss", "status", "test", "weather", "countdown"},
       hidden)
 _con = _conn()
 try:
@@ -1792,7 +1874,7 @@ finally:
     _con.close()
 check("隐藏功能不再可见", vis == ["browse", "ai", "novel"], vis)
 r = s.post(BASE + "/settings/nav",
-           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game", "test", "status"]},
+           data={"show": ["browse", "ai", "novel", "dict", "weather", "rss", "game", "test", "status", "countdown"]},
            allow_redirects=False)
 check("底栏功能已恢复",
       r.status_code == 200
