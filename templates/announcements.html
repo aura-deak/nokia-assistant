@@ -3,23 +3,29 @@
 {% block body %}
 <h2>全部公告</h2>
 <p><b>给用户的信</b></p>
+<ul>
 {% for a in letters %}
-<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
 {% else %}
-<p>暂无公告。</p>
+<li>暂无公告。</li>
 {% endfor %}
+</ul>
 <p><b>普通&amp;运维公告</b></p>
+<ul>
 {% for a in normals %}
-<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
 {% else %}
-<p>暂无公告。</p>
+<li>暂无公告。</li>
 {% endfor %}
+</ul>
 <p><b>版本更新</b></p>
+<ul>
 {% for a in releases %}
-<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
 {% else %}
-<p>暂无公告。</p>
+<li>暂无公告。</li>
 {% endfor %}
+</ul>
 {% if admin %}
 <hr>
 <p><b>发布公告</b>（管理员）[<a href="/announcements/manage">公告管理</a>] [<a href="/admin/stats">用户统计</a>] [<a href="/admin/feedback">反馈管理</a>]</p>
