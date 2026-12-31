@@ -11,7 +11,7 @@
 {% for a in letters %}
 <li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at[5:10] }}</small></li>
 {% else %}
-<li>暂无公告。</li>
+<li>暂无未读公告。</li>
 {% endfor %}
 </ul>
 <p><b>普通&amp;运维公告</b></p>
@@ -19,7 +19,7 @@
 {% for a in normals %}
 <li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at[5:10] }}</small></li>
 {% else %}
-<li>暂无公告。</li>
+<li>暂无未读公告。</li>
 {% endfor %}
 </ul>
 <p><b>版本更新</b></p>
@@ -27,7 +27,7 @@
 {% if release %}
 <li><a href="/announce/{{ release.id }}">{{ release_title }}</a> <small>{{ release.created_at[5:10] }}</small></li>
 {% else %}
-<li>暂无公告。</li>
+<li>暂无未读公告。</li>
 {% endif %}
 </ul>
 <p>[<a href="/announcements">公告板</a>]</p>

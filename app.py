@@ -129,6 +129,12 @@ def create_app():
         for r in letters + normals:
             titles[r["id"]] = announce._row_title(r)
         release = announce._latest_release(db)
+        if reader_key and release is not None:
+            read = db.execute(
+                "SELECT 1 FROM announcement_reads WHERE announcement_id=?"
+                " AND reader_key=?", (release["id"], reader_key)).fetchone()
+            if read:
+                release = None
         return render_template("index.html", user=user,
                                letters=letters, normals=normals,
                                titles=titles, release=release,
