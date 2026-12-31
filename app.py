@@ -112,16 +112,25 @@ def create_app():
         user = current_user()
         reader_key = announce._reader_key(user)
         if reader_key:
-            anns = announce._unread_all(db, reader_key,
-                                        categories=("letter", "normal"))
+            letters = announce._unread_all(db, reader_key,
+                                           categories=("letter",))
+            normals = announce._unread_all(db, reader_key,
+                                           categories=("normal",))
         else:
-            anns = db.execute(
+            letters = db.execute(
                 "SELECT * FROM announcements"
-                " WHERE COALESCE(category,'normal') IN ('letter','normal')"
+                " WHERE COALESCE(category,'normal')='letter'"
                 " ORDER BY id DESC").fetchall()
-        titles = {r["id"]: announce._row_title(r) for r in anns}
+            normals = db.execute(
+                "SELECT * FROM announcements"
+                " WHERE COALESCE(category,'normal')='normal'"
+                " ORDER BY id DESC").fetchall()
+        titles = {}
+        for r in letters + normals:
+            titles[r["id"]] = announce._row_title(r)
         release = announce._latest_release(db)
-        return render_template("index.html", user=user, anns=anns,
+        return render_template("index.html", user=user,
+                               letters=letters, normals=normals,
                                titles=titles, release=release,
                                release_title=(announce._row_title(release)
                                               if release else ""))

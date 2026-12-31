@@ -2,15 +2,24 @@
 {% block title %}公告 - 诺基亚助手{% endblock %}
 {% block body %}
 <h2>全部公告</h2>
-<p>{% for c in cats %}{% if c == cat %}[{{ cat_names[c] }}]{% else %}[<a href="/announcements?cat={{ c }}">{{ cat_names[c] }}</a>]{% endif %} {% endfor %}</p>
-<p>本页共 {{ total }} 条公告</p>
-{% if anns %}
-{% for a in anns %}
+<p><b>给用户的信</b></p>
+{% for a in letters %}
 <p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
-{% endfor %}
 {% else %}
 <p>暂无公告。</p>
-{% endif %}
+{% endfor %}
+<p><b>普通&amp;运维公告</b></p>
+{% for a in normals %}
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
+{% else %}
+<p>暂无公告。</p>
+{% endfor %}
+<p><b>版本更新</b></p>
+{% for a in releases %}
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
+{% else %}
+<p>暂无公告。</p>
+{% endfor %}
 {% if admin %}
 <hr>
 <p><b>发布公告</b>（管理员）[<a href="/announcements/manage">公告管理</a>] [<a href="/admin/stats">用户统计</a>] [<a href="/admin/feedback">反馈管理</a>]</p>

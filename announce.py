@@ -172,18 +172,23 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """全部公告页：按分类分三页（cat=letter/normal/release，默认 normal）。"""
-    cat = _norm_category(request.args.get("cat"))
+    """全部公告页：一页分三栏（给用户的信/普通&运维公告/版本更新）。"""
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
-    rows = _by_category(db, cat)
-    titles = {r["id"]: _row_title(r) for r in rows}
-    return render_template("announcements.html", anns=rows, titles=titles,
-                           cat=cat, cats=CATEGORIES,
-                           cat_names=CATEGORY_NAMES,
+    letters = _by_category(db, "letter")
+    normals = _by_category(db, "normal")
+    releases = _by_category(db, "release")
+    titles = {}
+    for r in letters + normals + releases:
+        titles[r["id"]] = _row_title(r)
+    return render_template("announcements.html",
+                           letters=letters, normals=normals,
+                           releases=releases, titles=titles,
+                           cats=CATEGORIES, cat_names=CATEGORY_NAMES,
                            page=1, total_pages=1,
-                           total=len(rows), admin=admin)
+                           total=len(letters) + len(normals) + len(releases),
+                           admin=admin)
 
 
 @bp.route("/announcements/manage")
