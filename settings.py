@@ -108,6 +108,11 @@ def _apply_cipher(db, uid, func):
     for r in rows:
         db.execute("UPDATE conversations SET title=? WHERE id=?",
                    (func(r["title"] or ""), r["id"]))
+    rows = db.execute("SELECT id, name FROM countdowns WHERE user_id=?",
+                      (uid,)).fetchall()
+    for r in rows:
+        db.execute("UPDATE countdowns SET name=? WHERE id=?",
+                   (func(r["name"] or ""), r["id"]))
 
 
 @bp.route("/settings/passwd", methods=["POST"])
@@ -148,7 +153,7 @@ def passwd_action():
             db.commit()
             secure.remember_key(uid, key)
             return msg_page("隐私密码已设置",
-                            ["AI 聊天记录已加密；20 分钟无操作自动锁定。"],
+                            ["AI 聊天记录与倒计日名称已加密；20 分钟无操作自动锁定。"],
                             back="/settings")
         if not token:
             return msg_page("修改失败", ["尚未设置隐私密码。"], back="/settings")
@@ -159,7 +164,7 @@ def passwd_action():
                    (secure.wrap_key(key, pw), uid))
         db.commit()
         secure.remember_key(uid, key)
-        return msg_page("隐私密码已修改", ["AI 聊天记录继续用原密钥加密。"], back="/settings")
+        return msg_page("隐私密码已修改", ["AI 聊天记录与倒计日名称继续用原密钥加密。"], back="/settings")
 
     if action == "clear":
         if not token:
@@ -178,7 +183,7 @@ def passwd_action():
         db.execute("UPDATE users SET passwd_a='' WHERE id=?", (uid,))
         db.commit()
         secure.forget_key(uid)
-        return msg_page("隐私密码已解除", ["AI 聊天记录已恢复明文。"], back="/settings")
+        return msg_page("隐私密码已解除", ["AI 聊天记录与倒计日名称已恢复明文。"], back="/settings")
 
     return redirect("/settings")
 
@@ -216,6 +221,7 @@ def _wipe_account(db, uid):
     for table, col in (("conversations", "user_id"), ("novels", "owner_id"),
                        ("reading_progress", "user_id"), ("rss_feeds", "user_id"),
                        ("quick_links", "user_id"), ("weather_places", "user_id"),
+                       ("countdowns", "user_id"),
                        ("nav_prefs", "user_id"), ("ai_settings", "user_id")):
         db.execute("DELETE FROM %s WHERE %s=?" % (table, col), (uid,))
 
@@ -244,6 +250,8 @@ def backup():
         "quick_links": _rows(db, "SELECT * FROM quick_links WHERE user_id=?", (uid,)),
         "weather_places": _rows(db, "SELECT * FROM weather_places WHERE user_id=?",
                                 (uid,)),
+        "countdowns": _rows(db, "SELECT * FROM countdowns WHERE user_id=?",
+                            (uid,)),
         "nav_prefs": _rows(db, "SELECT * FROM nav_prefs WHERE user_id=?", (uid,)),
         "ai_settings": _rows(
             db, "SELECT base_url, model, system_prompt, temperature, pref_model "
@@ -370,6 +378,12 @@ def restore():
                        "created_at) VALUES(?,?,?,?,?,?)",
                        (uid, str(r.get("name") or ""), str(r.get("lat") or ""),
                         str(r.get("lon") or ""), str(r.get("region") or ""),
+                        str(r.get("created_at") or now_str())))
+        for r in pick("countdowns"):
+            db.execute("INSERT INTO countdowns(user_id,name,target,repeat,"
+                       "created_at) VALUES(?,?,?,?,?)",
+                       (uid, str(r.get("name") or ""), str(r.get("target") or ""),
+                        str(r.get("repeat") or "none"),
                         str(r.get("created_at") or now_str())))
 
         nav = pick("nav_prefs")

@@ -4,19 +4,24 @@
 - /countdown/edit/<id>  修改
 - /countdown/del/<id>   删除
 重复周期：none（单次）/ day（每天）/ week（每周）/ month（每月）/
-year（每年公历）/ lunar（每年农历）。
+year（每年公历）/ lunar（每年农历）/ holiday（法定节假日特殊项）。
 农历重复用 zhdate 纯算法换算：存入的公历日期先转农历月日，
 之后每年再换算回公历；闰月日期在无闰月的年份按同月平月过。
-无网络请求，无 SSRF 面。"""
+holiday 项 target 存空串，动态计算「离下一个法定节假日开始日」的天数
+（chinese_calendar 库，数据随包更新）。
+名称支持隐私密码加密（与 AI 聊天同款 secure 密钥）；已锁定时页面
+只显示解锁表单。无网络请求，无 SSRF 面。"""
 
 import datetime
 
+import chinese_calendar
 import zhdate
 
 from flask import Blueprint, render_template, request, redirect
 
 from db import get_db
 from helpers import login_required, msg_page, current_user
+import secure
 
 bp = Blueprint("countdown", __name__, url_prefix="/countdown")
 
@@ -28,8 +33,63 @@ REPEATS = [
     ("month", "每月"),
     ("year", "每年（公历）"),
     ("lunar", "每年（农历）"),
+    ("holiday", "法定节假日（特殊）"),
 ]
 REPEAT_NAMES = dict(REPEATS)
+
+# chinese_calendar 节假日英文名 → 中文（Anti-Fascist 70th Day 按纪念日处理）
+HOLIDAY_ZH = {
+    "New Year's Day": "元旦",
+    "Spring Festival": "春节",
+    "Tomb-sweeping Day": "清明节",
+    "Labour Day": "劳动节",
+    "Dragon Boat Festival": "端午节",
+    "Mid-autumn Festival": "中秋节",
+    "National Day": "国庆节",
+    "Anti-Fascist 70th Day": "抗战胜利纪念日",
+}
+# 表单可选的具体节日（target 列存英文键，空串=最近一个节假日）
+HOLIDAY_CHOICES = [("",
+                    "最近的一个（任一节日）")] + [
+    (k, v) for k, v in HOLIDAY_ZH.items()
+    if k != "Anti-Fascist 70th Day"]
+# 锁定/解锁文案里指代倒计日的提示语
+LOCKED_NOTE = "倒计日名称已加密。"
+
+
+def _passwd_a(user):
+    """用户设置隐私密码后存的是包裹密钥（passwd_ 开头），否则空串。"""
+    if not user:
+        return ""
+    row = get_db().execute("SELECT passwd_a FROM users WHERE id=?",
+                           (user["id"],)).fetchone()
+    return (row["passwd_a"] or "") if row else ""
+
+
+def _locked(user):
+    return bool(user) and secure.is_locked(_passwd_a(user), user["id"])
+
+
+def _cd_key(user):
+    """当前解锁中的加密密钥；未设隐私密码返回 None（保持明文）。"""
+    if not user or not _passwd_a(user):
+        return None
+    return secure.cached_key(user["id"])
+
+
+def _dec(key, value):
+    """读路径透明解密：非密文原样返回，密钥缺失时标注不可读。"""
+    if key is None or not secure.is_encrypted(value):
+        return value
+    out = secure.decrypt_text(key, value)
+    return out if out is not None else "[无法解密]"
+
+
+def _enc(key, value):
+    """写路径透明加密：未设置隐私密码时保持明文。"""
+    if key is None:
+        return value
+    return secure.encrypt_text(key, value)
 
 
 def _parse_date(s):
@@ -144,24 +204,78 @@ def _distance(target, today, repeat):
     return nxt, "还有 %d 天" % diff, False
 
 
+def _next_holiday(today, which=""):
+    """今天起（含今天）下一个法定假期的 (开始日, 中文名)。
+    which 为节日英文键（如 'Spring Festival'）时只找该节日；
+    空串取最近一个。chinese_calendar 数据只到未来约一年。"""
+    end = today + datetime.timedelta(days=350)
+    try:
+        days = chinese_calendar.get_holidays(today, end, include_weekends=False)
+    except (NotImplementedError, ValueError):
+        # 窗口跨出数据覆盖年份时按年分段重试
+        days = []
+        for y in range(today.year, end.year + 1):
+            try:
+                d0 = max(today, datetime.date(y, 1, 1))
+                d1 = min(end, datetime.date(y, 12, 31))
+                if d0 <= d1:
+                    days.extend(chinese_calendar.get_holidays(
+                        d0, d1, include_weekends=False))
+            except (NotImplementedError, ValueError):
+                continue
+    for d in days:
+        try:
+            _, name = chinese_calendar.get_holiday_detail(d)
+        except (NotImplementedError, ValueError):
+            name = None
+        if which and name != which:
+            continue
+        return d, HOLIDAY_ZH.get(name, "法定节假日")
+    return None
+
+
+def _holiday_item(target_key, today):
+    """节假日特殊项的 (next, dist, past, 节日名)。
+    target_key 空=最近一个节假日；非空=指定节日。"""
+    h = _next_holiday(today, target_key or "")
+    if h is None:
+        return None, "节假日数据暂缺（需更新 chinese_calendar）", False, ""
+    d, name = h
+    diff = (d - today).days
+    if diff == 0:
+        return d, "假期开始（今天）", False, name
+    return d, "还有 %d 天" % diff, False, name
+
+
 def _rows(uid):
     return get_db().execute(
         "SELECT id, name, target, repeat FROM countdowns "
         "WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
 
 
-def _decorate(rows, today):
-    """给每行附加 next（下一次日期）与 dist（距离文案）。"""
+def _decorate(rows, today, key=None):
+    """给每行附加 next（下一次日期）、dist（距离文案）、name（解密后名称）。
+    holiday 项 target 为空，动态计算离下一个法定节假日的天数。"""
     out = []
     for r in rows:
-        t = _parse_date(r["target"])
         repeat = r["repeat"] or "none"
+        name = _dec(key, r["name"])
+        holiday_name = ""
+        if repeat == "holiday":
+            nxt, dist, past, holiday_name = _holiday_item(
+                r["target"] or "", today)
+            out.append({"row": r, "target": None, "repeat": repeat,
+                        "next": nxt, "dist": dist, "past": past,
+                        "name": name, "holiday_name": holiday_name})
+            continue
+        t = _parse_date(r["target"])
         if t is None:
             nxt, dist, past = None, "日期无效", True
         else:
             nxt, dist, past = _distance(t, today, repeat)
         out.append({"row": r, "target": t, "repeat": repeat,
-                    "next": nxt, "dist": dist, "past": past})
+                    "next": nxt, "dist": dist, "past": past,
+                    "name": name, "holiday_name": ""})
     return out
 
 
@@ -176,15 +290,21 @@ def _form_args():
     repeat = request.form.get("repeat") or "none"
     if repeat not in REPEAT_NAMES:
         repeat = "none"
-    return name, d, repeat
+    holiday = request.form.get("holiday") or ""
+    if holiday not in HOLIDAY_ZH:
+        holiday = ""
+    return name, d, repeat, holiday
 
 
 @bp.route("/", strict_slashes=False)
 @login_required
 def index():
-    uid = current_user()["id"]
+    user = current_user()
+    uid = user["id"]
+    if _locked(user):
+        return render_template("ai/locked.html", next="/countdown/")
     today = datetime.date.today()
-    items = _decorate(_rows(uid), today)
+    items = _decorate(_rows(uid), today, _cd_key(user))
     pid = request.values.get("pid")
     cur = None
     if pid:
@@ -199,17 +319,19 @@ def index():
     return render_template("countdown/index.html", items=items, cur=cur,
                            edit_item=edit_item, repeats=REPEATS,
                            repeat_names=REPEAT_NAMES,
+                           holiday_choices=HOLIDAY_CHOICES,
                            max_items=MAX_ITEMS, today=today)
 
 
 @bp.route("/add", methods=["POST"])
 @login_required
 def add():
-    uid = current_user()["id"]
-    name, d, repeat = _form_args()
+    user = current_user()
+    uid = user["id"]
+    name, d, repeat, holiday = _form_args()
     if not name:
         return msg_page("添加失败", ["名称不能为空。"], back="/countdown")
-    if d is None:
+    if repeat != "holiday" and d is None:
         return msg_page("添加失败", ["日期格式应为 2026-01-31。"],
                         back="/countdown")
     db = get_db()
@@ -218,9 +340,12 @@ def add():
     if n >= MAX_ITEMS:
         return msg_page("添加失败", ["最多 %d 条，请先删除一些。" % MAX_ITEMS],
                         back="/countdown")
+    key = _cd_key(user)
+    target = holiday if repeat == "holiday" else (
+        d.strftime("%Y-%m-%d") if d else "")
     db.execute("INSERT INTO countdowns (user_id, name, target, repeat, "
                "created_at) VALUES (?,?,?,?,?)",
-               (uid, name, d.strftime("%Y-%m-%d"), repeat,
+               (uid, _enc(key, name), target, repeat,
                 datetime.datetime.now().strftime("%Y-%m-%d %H:%M")))
     db.commit()
     return redirect("/countdown")
@@ -229,14 +354,18 @@ def add():
 @bp.route("/edit/<int:cid>", methods=["POST"])
 @login_required
 def edit(cid):
-    uid = current_user()["id"]
-    name, d, repeat = _form_args()
-    if not name or d is None:
+    user = current_user()
+    uid = user["id"]
+    name, d, repeat, holiday = _form_args()
+    if not name or (repeat != "holiday" and d is None):
         return msg_page("修改失败", ["名称或日期无效。"], back="/countdown")
     db = get_db()
+    key = _cd_key(user)
+    target = holiday if repeat == "holiday" else (
+        d.strftime("%Y-%m-%d") if d else "")
     db.execute("UPDATE countdowns SET name=?, target=?, repeat=? "
                "WHERE id=? AND user_id=?",
-               (name, d.strftime("%Y-%m-%d"), repeat, cid, uid))
+               (_enc(key, name), target, repeat, cid, uid))
     db.commit()
     return redirect("/countdown?pid=%d" % cid)
 

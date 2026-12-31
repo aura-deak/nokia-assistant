@@ -1831,6 +1831,28 @@ check("单次过去显示已过天数", _d3[1] == "已过 365 天" and _d3[2], _
 _d4 = _countdown._next_occurrence(datetime.date(2026, 1, 31),
                                   datetime.date(2026, 2, 28), "month")
 check("月重复大日在2月收拢", _d4 == datetime.date(2026, 2, 28), _d4)
+_h = _countdown._next_holiday(datetime.date(2027, 1, 4))
+check("节假日特殊项算出春节且不混入周末",
+      _h is not None and _h[0] == datetime.date(2027, 2, 5)
+      and _h[1] == "春节", _h)
+_h2 = _countdown._holiday_item("", datetime.date(2027, 1, 5))
+check("节假日特殊项算出春节",
+      _h2[0] == datetime.date(2027, 2, 5) and _h2[3] == "春节", _h2)
+_h3 = _countdown._holiday_item("National Day", datetime.date(2027, 1, 5))
+check("节假日指定国庆只找国庆",
+      _h3[0] == datetime.date(2027, 10, 1) and _h3[3] == "国庆节", _h3)
+_h4 = _countdown._holiday_item("New Year's Day", datetime.date(2027, 1, 5))
+check("节假日指定项无数据时优雅降级",
+      _h4[0] is None and "暂缺" in _h4[1], _h4)
+import secure as _secure
+_ek = _secure.new_key()
+_encname = _countdown._enc(_ek, "秘密日")
+check("倒计日名称可加密解密",
+      _secure.is_encrypted(_encname)
+      and _countdown._dec(_ek, _encname) == "秘密日", _encname)
+check("倒计日名称无密钥保持明文",
+      _countdown._enc(None, "明文日") == "明文日"
+      and _countdown._dec(None, _encname) == _encname, "")
 r = s.get(BASE + "/countdown?pid=%d" % cid2, allow_redirects=False)
 check("倒计日详情页可访问", r.status_code == 200, r.status_code)
 r = s.post(BASE + "/countdown/edit/%d" % cid1,
@@ -1856,6 +1878,62 @@ check("倒计日删别人的没删掉",
       r.status_code == 302
       and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid2,)) == 1,
       r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "放假倒计时",
+                                          "date": "", "repeat": "holiday"},
+           allow_redirects=False)
+hrow = q1("SELECT * FROM countdowns WHERE user_id=? AND repeat='holiday'",
+          (uid,))
+check("节假日特殊项新增成功（target存空）",
+      r.status_code == 302 and hrow is not None
+      and (hrow["target"] or "") == "", hrow)
+hid = hrow["id"] if hrow else 0
+r = s.get(BASE + "/countdown?pid=%d" % hid, allow_redirects=False)
+check("节假日特殊项详情页可访问", r.status_code == 200, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "春节倒计时",
+                                          "date": "",
+                                          "repeat": "holiday",
+                                          "holiday": "Spring Festival"},
+           allow_redirects=False)
+hrow2 = q1("SELECT * FROM countdowns WHERE user_id=? AND target='Spring "
+           "Festival'", (uid,))
+check("指定春节的节假日项新增成功",
+      r.status_code == 302 and hrow2 is not None
+      and hrow2["repeat"] == "holiday", hrow2)
+r = s.get(BASE + "/countdown?pid=%d" % (hrow2["id"] if hrow2 else 0),
+          allow_redirects=False)
+check("指定春节的节假日项详情页可访问", r.status_code == 200, r.status_code)
+if hrow2:
+    _con = _conn()
+    try:
+        _con.execute("DELETE FROM countdowns WHERE id=?", (hrow2["id"],))
+        _con.commit()
+    finally:
+        _con.close()
+
+# 设置隐私密码后新增倒计日，名称应落密文
+write_cfg(admin_users=[UNAME])
+r = s.post(BASE + "/settings/passwd",
+           data={"do": "set", "passwd": "1234", "passwd2": "1234"},
+           allow_redirects=True)
+check("隐私密码设置成功", r.status_code == 200, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "加密日子",
+                                          "date": (_today + datetime.timedelta(days=30)).strftime("%Y-%m-%d"),
+                                          "repeat": "none"}, allow_redirects=False)
+crow2 = q1("SELECT * FROM countdowns WHERE user_id=? AND name LIKE 'passwd_%' "
+           "ORDER BY id DESC", (uid,))
+check("设密后倒计日名称落密文",
+      r.status_code == 302 and crow2 is not None
+      and _secure.is_encrypted(crow2["name"]), dict(crow2) if crow2 else None)
+cid3 = crow2["id"] if crow2 else 0
+# 解除密码：名称应恢复明文
+r = s.post(BASE + "/settings/passwd",
+           data={"do": "clear", "passwd": "1234"}, allow_redirects=True)
+crow3 = q1("SELECT * FROM countdowns WHERE id=?", (cid3,))
+check("解除密码后倒计日名称恢复明文",
+      r.status_code == 200 and crow3 is not None
+      and crow3["name"] == "加密日子", dict(crow3) if crow3 else None)
+r = s.get(BASE + "/countdown/del/%d" % cid3, allow_redirects=False)
+r = s.get(BASE + "/countdown/del/%d" % hid, allow_redirects=False)
 
 # ---- 7a. 设置页：底栏功能显隐（数据库 + 后端函数）----
 import settings as _settings
