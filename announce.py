@@ -172,7 +172,8 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """全部公告页：一页分三栏（给用户的信/普通&运维公告/版本更新）。"""
+    """全部公告页：一页分三栏（给用户的信/普通&运维公告/版本更新），
+    无论是否已读都列出，已读者标记供页面绿色显示。"""
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
@@ -180,11 +181,19 @@ def list_page():
     normals = _by_category(db, "normal")
     releases = _by_category(db, "release")
     titles = {}
+    read_ids = set()
+    if user:
+        reader_key = _reader_key(user)
+        rows = db.execute(
+            "SELECT announcement_id FROM announcement_reads WHERE reader_key=?",
+            (reader_key,)).fetchall()
+        read_ids = {r["announcement_id"] for r in rows}
     for r in letters + normals + releases:
         titles[r["id"]] = _row_title(r)
     return render_template("announcements.html",
                            letters=letters, normals=normals,
                            releases=releases, titles=titles,
+                           read_ids=read_ids,
                            cats=CATEGORIES, cat_names=CATEGORY_NAMES,
                            page=1, total_pages=1,
                            total=len(letters) + len(normals) + len(releases),
