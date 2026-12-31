@@ -5,7 +5,7 @@
 <p>全部公告共 {{ total }} 条{% if total_pages > 1 %}（第{{ page }}/{{ total_pages }}页）{% endif %}</p>
 {% if anns %}
 {% for a in anns %}
-<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a>（已读 {{ counts.get(a.id, 0) }} 人） <small>{{ a.created_at }} {{ a.author }}</small> [<a href="/announce/{{ a.id }}/edit">编辑</a>]</p>
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small> [<a href="/announce/{{ a.id }}/edit">编辑</a>]</p>
 <form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
 {% endfor %}
 {% if page > 1 %}[<a href="/announcements/manage?page={{ page - 1 }}">上一页</a>]{% endif %}

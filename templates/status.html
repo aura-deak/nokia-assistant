@@ -10,7 +10,7 @@
 {% elif items %}
 <p>第{{ page }}/{{ total_pages }}页</p>
 {% for it in items %}
-<p>{% if it.ok is defined %}{% if it.ok %}正常{% else %}异常{% endif %}{% else %}未知{% endif %} · {{ it.name }}{% if it.group and it.group != "未知" %}（{{ it.group }}）{% endif %}{% if it.uptime %} · 可用性 {{ it.uptime }}{% endif %}{% if it.time %}<br>{{ it.time }}{% endif %}{% if it.duration %} · {{ it.duration }}{% endif %}</p>
+<p>{% if it.ok is defined %}{% if it.ok %}正常{% else %}异常{% endif %}{% else %}未知{% endif %} · {{ it.name }}{% if it.group and it.group != "未知" %}（{{ it.group }}）{% endif %}{% if it.uptime %} · 30日可用性 {{ it.uptime }}{% endif %}{% if it.time %}<br>{{ it.time }}{% endif %}{% if it.duration %} · {{ it.duration }}{% endif %}</p>
 {% endfor %}
 <p>{% if page > 1 %}[<a href="/status?page={{ page - 1 }}">上一页</a>]{% endif %}{% if page < total_pages %} [<a href="/status?page={{ page + 1 }}">下一页</a>]{% endif %}</p>
 {% else %}

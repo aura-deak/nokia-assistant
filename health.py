@@ -47,35 +47,35 @@ def _short(value, limit=MAX_TEXT):
     return text or "未知"
 
 
-def _availability(results):
-    """按 results 历史计算可用性百分比（成功次数/有效次数）。"""
-    if not isinstance(results, list):
+def _uptime_30d(base_url, key):
+    """调 Gatus /uptimes/30d 取30日可用性；失败或旧版无此端点返回 ""。"""
+    if not (base_url and key):
         return ""
-    total = 0
-    good = 0
-    for r in results:
-        if not isinstance(r, dict):
-            continue
-        if "success" in r:
-            ok = r.get("success") is True
-        elif isinstance(r.get("status"), int):
-            ok = r.get("status") == 1
-        else:
-            continue
-        total += 1
-        if ok:
-            good += 1
-    if total == 0:
+    from urllib.parse import quote
+    url = (base_url.rstrip("/") + "/api/v1/endpoints/"
+           + quote(key, safe="") + "/uptimes/30d")
+    try:
+        resp = requests.get(url, timeout=TIMEOUT)
+    except requests.RequestException:
         return ""
-    return "%.1f%%" % (good * 100.0 / total)
+    if resp.status_code != 200:
+        return ""
+    try:
+        value = float(resp.json())
+    except (TypeError, ValueError):
+        return ""
+    if not 0.0 <= value <= 1.0:
+        return ""
+    return "%.1f%%" % (value * 100.0)
 
 
-def _normalize(item):
+def _normalize(item, base_url=""):
     """把一条 Gatus 状态归一化，字段缺失/类型异常时回退默认值。"""
     name = _short(item.get("name") if isinstance(item, dict) else "")
     group = _short(item.get("group") if isinstance(item, dict) else "")
+    key = item.get("key") if isinstance(item, dict) else ""
+    uptime = _uptime_30d(base_url, key)
     results = item.get("results") if isinstance(item, dict) else None
-    uptime = _availability(results)
     latest = results[-1] if isinstance(results, list) and results else None
     if not isinstance(latest, dict):
         return {"name": name, "group": group, "state": "未知",
@@ -115,7 +115,7 @@ def _fetch_statuses(base_url, timeout=TIMEOUT):
         return None, "Gatus 返回内容无法解析"
     if not isinstance(data, list):
         return None, "Gatus 返回格式异常"
-    return [_normalize(item) for item in data], ""
+    return [_normalize(item, base_url) for item in data], ""
 
 
 @bp.route("/status")

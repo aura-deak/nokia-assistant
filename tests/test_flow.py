@@ -1865,25 +1865,32 @@ check("旧公告正文可访问",
 check("公告列表页可访问",
       requests.get(BASE + "/announcements").status_code == 200, "")
 
-# 已读：同一读者重复读只计一次，不同读者分别计数
+# 已读：只记登录用户，同一读者重复读只计一次，游客不计
 _reader_guest = requests.Session()
 check("公告正文可访问",
       _reader_guest.get(BASE + "/announce/%d" % aidm).status_code == 200, "")
-check("同一读者重复阅读不重复计数",
-      _reader_guest.get(BASE + "/announce/%d" % aidm).status_code == 200, "")
-check("公告已读人数记录",
-      _announce._read_count(_conn(), aidm) == 1,
+check("游客阅读不计数",
+      _announce._read_count(_conn(), aidm) == 0,
       _announce._read_count(_conn(), aidm))
-s2.get(BASE + "/announce/%d" % aidm)
+check("游客重复阅读仍不计数",
+      _reader_guest.get(BASE + "/announce/%d" % aidm).status_code == 200
+      and _announce._read_count(_conn(), aidm) == 0,
+      _announce._read_count(_conn(), aidm))
+check("登录读者已读人数记录",
+      (s2.get(BASE + "/announce/%d" % aidm).status_code, 200)[0] == 200, "")
 _rc = _announce._read_count(_conn(), aidm)
-check("第二读者增加已读人数", _rc == 2, _rc)
+check("登录读者增加已读人数", _rc == 1, _rc)
+check("同一登录读者重复阅读不重复计数",
+      s2.get(BASE + "/announce/%d" % aidm).status_code == 200
+      and _announce._read_count(_conn(), aidm) == 1,
+      _announce._read_count(_conn(), aidm))
 _con = _conn()
 try:
     _counts = _announce._read_counts(_con, [aidm, _untitled_id])
 finally:
     _con.close()
 check("批量已读人数统计",
-      _counts.get(aidm) == 2 and _counts.get(_untitled_id, 0) >= 1, _counts)
+      _counts.get(aidm) == 1 and _counts.get(_untitled_id, 0) >= 0, _counts)
 
 # 编辑公告（仅管理员，可改标题与正文；保留已读记录）
 r = s2.post(BASE + "/announce/%d/edit" % aidm,
@@ -1910,7 +1917,7 @@ check("编辑正文不能为空",
       and qv("SELECT content FROM announcements WHERE id=?", (aidm,))
       == "改后正文" + SUFFIX, "")
 check("编辑保留已读记录",
-      _announce._read_count(_conn(), aidm) == 2,
+      _announce._read_count(_conn(), aidm) == 1,
       _announce._read_count(_conn(), aidm))
 _con = _conn()
 try:
@@ -2645,6 +2652,14 @@ class _GatusSite(_BH):
 
     def do_GET(self):
         _gatus_hits.append(self.path)
+        if "/uptimes/30d" in self.path:
+            body = _gatus_holder.get("uptime_body", b"0.5")
+            self.send_response(_gatus_holder.get("uptime_status", 200))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = _gatus_holder.get("body", b"[]")
         self.send_response(_gatus_holder.get("status", 200))
         self.send_header("Content-Type", "application/json")
@@ -2658,31 +2673,48 @@ _th.Thread(target=_gatus_srv.serve_forever, daemon=True).start()
 time.sleep(0.2)
 
 _gatus_holder["status"] = 200
+_gatus_holder["uptime_status"] = 200
+_gatus_holder["uptime_body"] = b"0.9876"
 _gatus_holder["body"] = json.dumps([
-    {"name": "站点", "group": "连通性",
+    {"name": "站点", "group": "连通性", "key": "连通性_站点",
      "results": [{"success": True, "duration": 120000000,
                   "timestamp": "2026-01-02T03:04:04Z"},
                  {"success": False, "duration": 10000000,
                   "timestamp": "2026-01-02T03:04:04Z"},
                  {"success": True, "duration": 120000000,
                   "timestamp": "2026-01-02T03:04:05Z"}]},
-    {"name": "隧道", "group": "连通性",
+    {"name": "无key", "group": "连通性",
      "results": [{"success": False, "duration": 5000000,
                   "timestamp": "2026-01-02T03:04:06Z"}]},
-    {"name": "缺结果", "group": "连通性", "results": []},
+    {"name": "缺结果", "group": "连通性", "key": "连通性_缺", "results": []},
 ]).encode()
 _items, _err = _health._fetch_statuses("http://127.0.0.1:5804")
 check("健康页读取Gatus状态并归一化",
       _err == "" and _items and len(_items) == 3
       and _items[0]["state"] == "正常" and _items[0]["ok"] is True
       and _items[0]["duration"] == "120ms"
-      and _items[0]["uptime"] == "66.7%"
+      and _items[0]["uptime"] == "98.8%"
       and _items[1]["state"] == "异常" and _items[1]["ok"] is False
-      and _items[1]["uptime"] == "0.0%"
+      and _items[1]["uptime"] == ""
       and _items[2]["state"] == "未知"
-      and _items[2]["uptime"] == ""
-      and any(p == "/api/v1/endpoints/statuses" for p in _gatus_hits),
+      and _items[2]["uptime"] == "98.8%"
+      and any(p == "/api/v1/endpoints/statuses" for p in _gatus_hits)
+      and any("/uptimes/30d" in p for p in _gatus_hits),
       (_items, _gatus_hits))
+_gatus_holder["uptime_status"] = 404
+_gatus_holder["uptime_body"] = b"Cannot GET"
+_items_404, _err_404 = _health._fetch_statuses("http://127.0.0.1:5804")
+check("健康页旧版Gatus无uptimes端点时退化为空",
+      _err_404 == "" and all(it["uptime"] == "" for it in _items_404),
+      (_items_404, _err_404))
+_gatus_holder["uptime_status"] = 200
+_gatus_holder["uptime_body"] = b"not-a-number"
+_items_bad, _err_bad2 = _health._fetch_statuses("http://127.0.0.1:5804")
+check("健康页uptimes返回非数字时退化为空",
+      _err_bad2 == "" and all(it["uptime"] == "" for it in _items_bad),
+      (_items_bad, _err_bad2))
+_gatus_holder["uptime_status"] = 200
+_gatus_holder["uptime_body"] = b"0.5"
 _gatus_holder["body"] = b'{"not": "a list"}'
 _check_bad, _err_bad = _health._fetch_statuses("http://127.0.0.1:5804")
 check("健康页Gatus返回非列表报错不抛异常",

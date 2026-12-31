@@ -111,12 +111,13 @@ def create_app():
         db = get_db()
         user = current_user()
         reader_key = announce._reader_key(user)
-        anns = announce._unread_all(db, reader_key)
-        counts = announce._read_counts(db, [r["id"] for r in anns])
+        anns = (announce._unread_all(db, reader_key)
+                if reader_key
+                else announce._all_announcements(db))
         titles = {r["id"]: announce._row_title(r) for r in anns}
         total = db.execute("SELECT COUNT(*) FROM announcements").fetchone()[0]
         return render_template("index.html", user=user, anns=anns,
-                               counts=counts, titles=titles, total=total)
+                               titles=titles, total=total)
 
     @app.route("/admin/stats")
     def admin_stats():

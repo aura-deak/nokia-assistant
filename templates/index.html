@@ -9,7 +9,7 @@
 <p><b>公告板</b></p>
 {% if anns %}
 {% for a in anns %}
-<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a>（已读 {{ counts.get(a.id, 0) }} 人） <small>{{ a.created_at }} · {{ a.author }}</small></p>
+<p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} · {{ a.author }}</small></p>
 {% endfor %}
 {% else %}
 <p>暂无未读公告。</p>

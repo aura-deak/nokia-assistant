@@ -11,7 +11,7 @@ import json
 from flask import Blueprint, redirect, render_template, request
 
 from db import get_db
-from helpers import (api_authorized, current_user, guest_key, is_admin,
+from helpers import (api_authorized, current_user, is_admin,
                      msg_page, now_str)
 
 bp = Blueprint("announce", __name__)
@@ -123,9 +123,10 @@ def admin_required(view):
 
 
 def _reader_key(user):
+    """已读只记登录用户；游客返回 None 不记已读。"""
     if user:
         return "u:%d" % user["id"]
-    return "g:%s" % guest_key()
+    return None
 
 
 @bp.route("/announcements")
@@ -135,10 +136,9 @@ def list_page():
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
     rows = _all_announcements(db)
-    counts = _read_counts(db, [r["id"] for r in rows])
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements.html", anns=rows, titles=titles,
-                           counts=counts, page=1, total_pages=1,
+                           page=1, total_pages=1,
                            total=len(rows), admin=admin)
 
 
@@ -152,10 +152,9 @@ def manage_page():
         page = 1
     db = get_db()
     rows, page, total_pages, total = _list_page(db, page)
-    counts = _read_counts(db, [r["id"] for r in rows])
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements_manage.html", anns=rows,
-                           titles=titles, counts=counts, page=page,
+                           titles=titles, page=page,
                            total_pages=total_pages, total=total)
 
 
@@ -168,8 +167,10 @@ def detail(aid):
         return msg_page("公告不存在", ["该公告可能已被删除。"],
                         back="/announcements"), 404
     user = current_user()
-    _mark_read(db, aid, _reader_key(user))
-    db.commit()
+    reader_key = _reader_key(user)
+    if reader_key:
+        _mark_read(db, aid, reader_key)
+        db.commit()
     count = _read_count(db, aid)
     admin = bool(user and is_admin(user["username"]))
     return render_template("announce_detail.html", a=row,
