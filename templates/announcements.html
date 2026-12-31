@@ -5,7 +5,7 @@
 <p><b>给用户的信</b></p>
 <ul>
 {% for a in letters %}
-<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at[5:10] }}</small></li>
 {% else %}
 <li>暂无公告。</li>
 {% endfor %}
@@ -13,7 +13,7 @@
 <p><b>普通&amp;运维公告</b></p>
 <ul>
 {% for a in normals %}
-<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at[5:10] }}</small></li>
 {% else %}
 <li>暂无公告。</li>
 {% endfor %}
@@ -21,7 +21,7 @@
 <p><b>版本更新</b></p>
 <ul>
 {% for a in releases %}
-<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at }} {{ a.author }}</small></li>
+<li><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a> <small>{{ a.created_at[5:10] }}</small></li>
 {% else %}
 <li>暂无公告。</li>
 {% endfor %}
