@@ -64,7 +64,8 @@ jobs:
           with open(os.environ["NOTES_FILE"], encoding="utf-8") as f:
               notes = f.read().strip()[:260] or "- Maintenance release."
           content = notes
-          body = json.dumps({"title": title, "author": "发布通知", "content": content},
+          body = json.dumps({"title": title, "author": "发布通知", "content": content,
+                             "category": "release"},
                             ensure_ascii=False).encode()
           req = urllib.request.Request(os.environ["ANNOUNCE_URL"], data=body,
                                        method="POST", headers={

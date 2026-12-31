@@ -2,7 +2,8 @@
 {% block title %}公告 - 诺基亚助手{% endblock %}
 {% block body %}
 <h2>全部公告</h2>
-<p>共 {{ total }} 条公告</p>
+<p>{% for c in cats %}{% if c == cat %}[{{ cat_names[c] }}]{% else %}[<a href="/announcements?cat={{ c }}">{{ cat_names[c] }}</a>]{% endif %} {% endfor %}</p>
+<p>本页共 {{ total }} 条公告</p>
 {% if anns %}
 {% for a in anns %}
 <p><a href="/announce/{{ a.id }}">{{ titles.get(a.id, "无标题") }}</a><small>{{ a.created_at }} {{ a.author }}</small></p>
@@ -16,6 +17,7 @@
 <form method="post" action="/announce/post">
 <p>标题:<br><input type="text" name="title" size="28"></p>
 <p>正文:<br><textarea name="content" rows="3" cols="28"></textarea></p>
+<p>分类:<select name="category">{% for c in cats %}<option value="{{ c }}">{{ cat_names[c] }}</option>{% endfor %}</select></p>
 <p><input type="submit" value="发布"></p>
 </form>
 {% endif %}

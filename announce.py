@@ -21,6 +21,18 @@ PAGE_SIZE = 20
 TITLE_CAP = 60
 CONTENT_CAP = 300
 
+# 公告分类：letter=给用户的信 normal=普通公告 release=版本更新。
+# 旧数据/缺省一律按 normal 处理。
+CATEGORIES = ("letter", "normal", "release")
+CATEGORY_NAMES = {"letter": "给用户的信", "normal": "普通公告",
+                  "release": "版本更新"}
+
+
+def _norm_category(value):
+    """归一化分类；非法值回退 normal（向前兼容旧数据/旧调用）。"""
+    v = (value or "").strip().lower()
+    return v if v in CATEGORIES else "normal"
+
 
 def _row_title(row):
     """公告标题；旧公告/未填标题统一退化为「无标题」。"""
@@ -29,6 +41,15 @@ def _row_title(row):
     except (KeyError, IndexError):
         title = ""
     return (title or "").strip() or "无标题"
+
+
+def _row_category(row):
+    """公告分类；旧数据缺列或空值退化为 normal。"""
+    try:
+        cat = row["category"]
+    except (KeyError, IndexError):
+        cat = ""
+    return _norm_category(cat)
 
 
 def _list_page(db, page, reader_key=None):
@@ -58,13 +79,33 @@ def _all_announcements(db):
         "SELECT * FROM announcements ORDER BY id DESC").fetchall()
 
 
-def _unread_all(db, reader_key):
-    """当前读者（登录用户或游客）的全部未读公告，新在前，不分页。"""
+def _unread_all(db, reader_key, categories=None):
+    """当前读者（登录用户或游客）的全部未读公告，新在前，不分页。
+    传 categories 时只取这些分类（旧库无 category 列时按 normal 处理）。"""
+    where = " WHERE NOT EXISTS (SELECT 1 FROM announcement_reads r" \
+            " WHERE r.announcement_id=a.id AND r.reader_key=?)"
+    args = [reader_key]
+    if categories:
+        where += " AND COALESCE(a.category,'normal') IN (%s)" % \
+            ",".join("?" for _ in categories)
+        args += list(categories)
     return db.execute(
-        "SELECT * FROM announcements a WHERE NOT EXISTS"
-        " (SELECT 1 FROM announcement_reads r WHERE r.announcement_id=a.id"
-        " AND r.reader_key=?) ORDER BY a.id DESC",
-        (reader_key,)).fetchall()
+        "SELECT * FROM announcements a" + where + " ORDER BY a.id DESC",
+        args).fetchall()
+
+
+def _by_category(db, category):
+    """某分类全部公告，新在前，不分页（旧数据缺列按 normal）。"""
+    return db.execute(
+        "SELECT * FROM announcements WHERE COALESCE(category,'normal')=?"
+        " ORDER BY id DESC", (category,)).fetchall()
+
+
+def _latest_release(db):
+    """最新一条版本更新公告，没有则 None。"""
+    return db.execute(
+        "SELECT * FROM announcements WHERE COALESCE(category,'normal')='release'"
+        " ORDER BY id DESC LIMIT 1").fetchone()
 
 
 def _latest(db, reader_key=None):
@@ -131,13 +172,16 @@ def _reader_key(user):
 
 @bp.route("/announcements")
 def list_page():
-    """全部公告页：不分页，列出全部公告（无论是否已读）的标题。"""
+    """全部公告页：按分类分三页（cat=letter/normal/release，默认 normal）。"""
+    cat = _norm_category(request.args.get("cat"))
     db = get_db()
     user = current_user()
     admin = bool(user and is_admin(user["username"]))
-    rows = _all_announcements(db)
+    rows = _by_category(db, cat)
     titles = {r["id"]: _row_title(r) for r in rows}
     return render_template("announcements.html", anns=rows, titles=titles,
+                           cat=cat, cats=CATEGORIES,
+                           cat_names=CATEGORY_NAMES,
                            page=1, total_pages=1,
                            total=len(rows), admin=admin)
 
@@ -206,11 +250,12 @@ def api_post():
         return json.dumps({"ok": False, "error": "title_too_long",
                            "cap": TITLE_CAP}), 400, \
             {"Content-Type": "application/json"}
+    category = _norm_category(data.get("category"))
     author = (data.get("author") or "").strip()[:32] or "系统"
     db = get_db()
     db.execute(
-        "INSERT INTO announcements(author,title,content,created_at)"
-        " VALUES(?,?,?,?)", (author, title, content, now_str()))
+        "INSERT INTO announcements(author,title,content,created_at,category)"
+        " VALUES(?,?,?,?,?)", (author, title, content, now_str(), category))
     db.commit()
     return json.dumps({"ok": True}), 201, {"Content-Type": "application/json"}
 
@@ -231,12 +276,14 @@ def post():
         return msg_page("发布失败", ["公告不能超过 %d 个字。" % CONTENT_CAP],
                         back="/announcements")
     user = current_user()
+    category = _norm_category(request.form.get("category"))
     db = get_db()
     db.execute(
-        "INSERT INTO announcements(author,title,content,created_at)"
-        " VALUES(?,?,?,?)", (user["username"], title, content, now_str()))
+        "INSERT INTO announcements(author,title,content,created_at,category)"
+        " VALUES(?,?,?,?,?)", (user["username"], title, content,
+                               now_str(), category))
     db.commit()
-    return redirect("/announcements")
+    return redirect("/announcements?cat=%s" % category)
 
 
 @bp.route("/announce/<int:aid>/edit", methods=["GET", "POST"])
@@ -252,6 +299,8 @@ def edit(aid):
         return render_template("announce_edit.html", a=row,
                                title=_row_title(row),
                                title_raw=row["title"] or "",
+                               category=_row_category(row),
+                               cats=CATEGORIES, cat_names=CATEGORY_NAMES,
                                read_count=_read_count(db, aid))
     title = (request.form.get("title") or "").strip()
     content = (request.form.get("content") or "").strip()
@@ -264,8 +313,9 @@ def edit(aid):
     if len(content) > CONTENT_CAP:
         return msg_page("保存失败", ["公告不能超过 %d 个字。" % CONTENT_CAP],
                         back="/announce/%d/edit" % aid)
-    db.execute("UPDATE announcements SET title=?, content=? WHERE id=?",
-               (title, content, aid))
+    category = _norm_category(request.form.get("category"))
+    db.execute("UPDATE announcements SET title=?, content=?, category=?"
+               " WHERE id=?", (title, content, category, aid))
     db.commit()
     return redirect("/announce/%d" % aid)
 

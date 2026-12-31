@@ -111,13 +111,20 @@ def create_app():
         db = get_db()
         user = current_user()
         reader_key = announce._reader_key(user)
-        anns = (announce._unread_all(db, reader_key)
-                if reader_key
-                else announce._all_announcements(db))
+        if reader_key:
+            anns = announce._unread_all(db, reader_key,
+                                        categories=("letter", "normal"))
+        else:
+            anns = db.execute(
+                "SELECT * FROM announcements"
+                " WHERE COALESCE(category,'normal') IN ('letter','normal')"
+                " ORDER BY id DESC").fetchall()
         titles = {r["id"]: announce._row_title(r) for r in anns}
-        total = db.execute("SELECT COUNT(*) FROM announcements").fetchone()[0]
+        release = announce._latest_release(db)
         return render_template("index.html", user=user, anns=anns,
-                               titles=titles, total=total)
+                               titles=titles, release=release,
+                               release_title=(announce._row_title(release)
+                                              if release else ""))
 
     @app.route("/admin/stats")
     def admin_stats():

@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS announcements (
     author TEXT NOT NULL,
     title TEXT DEFAULT '',
     content TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    category TEXT DEFAULT 'normal'
 );
 CREATE TABLE IF NOT EXISTS announcement_reads (
     announcement_id INTEGER NOT NULL,
@@ -203,6 +204,9 @@ def _migrate(con):
     acols = [r[1] for r in con.execute("PRAGMA table_info(announcements)")]
     if "title" not in acols:
         con.execute("ALTER TABLE announcements ADD COLUMN title TEXT DEFAULT ''")
+    if "category" not in acols:
+        con.execute(
+            "ALTER TABLE announcements ADD COLUMN category TEXT DEFAULT 'normal'")
     con.execute("""CREATE TABLE IF NOT EXISTS announcement_reads (
         announcement_id INTEGER NOT NULL,
         reader_key TEXT NOT NULL,

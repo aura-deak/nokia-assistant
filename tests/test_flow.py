@@ -2099,6 +2099,61 @@ finally:
     _con.close()
 check("API公告成为最新公告",
       latest_row is not None and latest_row["content"] == api_content, "")
+
+# 公告分类：letter/normal/release，旧数据缺列回退 normal
+write_cfg(admin_users=[UNAME], api_keys={"announce": "test-announce-key"})
+_r_payload = {"title": "版本测试", "content": "版本公告正文" + SUFFIX,
+              "category": "release"}
+r = requests.post(BASE + "/api/announce", json=_r_payload,
+                  headers={"X-Api-Key": "test-announce-key"},
+                  proxies={"http": None, "https": None})
+_rel_row = q1("SELECT * FROM announcements WHERE content=? ORDER BY id DESC",
+              ("版本公告正文" + SUFFIX,))
+check("API发布版本更新公告带release标签",
+      r.status_code == 201 and _rel_row is not None
+      and _announce._row_category(_rel_row) == "release",
+      dict(_rel_row) if _rel_row else r.status_code)
+_r2 = requests.post(BASE + "/api/announce",
+                    json={"title": "坏分类", "content": "坏分类正文" + SUFFIX,
+                          "category": "bogus"},
+                    headers={"X-Api-Key": "test-announce-key"},
+                    proxies={"http": None, "https": None})
+_bad_row = q1("SELECT * FROM announcements WHERE content=? ORDER BY id DESC",
+              ("坏分类正文" + SUFFIX,))
+check("API非法分类回退normal",
+      _r2.status_code == 201 and _bad_row is not None
+      and _announce._row_category(_bad_row) == "normal",
+      dict(_bad_row) if _bad_row else _r2.status_code)
+_con = _conn()
+try:
+    _letter_rows = _announce._by_category(_con, "letter")
+    _norm_rows = _announce._by_category(_con, "normal")
+    _rel_rows = _announce._by_category(_con, "release")
+    _latest_rel = _announce._latest_release(_con)
+    _norm_unread = _announce._unread_all(
+        _con, "u:%d" % uid, categories=("letter", "normal"))
+finally:
+    _con.close()
+check("分类查询各自独立",
+      all(_announce._row_category(r) == "release" for r in _rel_rows)
+      and all(_announce._row_category(r) != "release" for r in _norm_rows)
+      and _latest_rel is not None
+      and _latest_rel["id"] == _rel_rows[0]["id"],
+      (len(_rel_rows), len(_norm_rows)))
+check("主页未读只含信件与普通公告",
+      all(_announce._row_category(r) != "release" for r in _norm_unread),
+      len(_norm_unread))
+check("旧数据无分类退化为normal",
+      _announce._row_category(_untitled_row) == "normal", "")
+if _rel_row:
+    s.post(BASE + "/announce/%d/delete" % _rel_row["id"])
+if _bad_row:
+    s.post(BASE + "/announce/%d/delete" % _bad_row["id"])
+check("分类测试公告清理完毕",
+      qv("SELECT COUNT(*) FROM announcements WHERE content=?",
+         ("版本公告正文" + SUFFIX,)) == 0
+      and qv("SELECT COUNT(*) FROM announcements WHERE content=?",
+             ("坏分类正文" + SUFFIX,)) == 0, "")
 write_cfg(admin_users=[UNAME])
 r = requests.post(BASE + "/api/announce", json={"content": "无密钥配置"},
                   headers={"X-Api-Key": "test-announce-key"},

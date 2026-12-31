@@ -6,6 +6,7 @@
 <form method="post" action="/announce/{{ a.id }}/edit">
 <p>标题:<br><input type="text" name="title" size="28" value="{{ title_raw }}"></p>
 <p>正文:<br><textarea name="content" rows="6" cols="28">{{ a.content }}</textarea></p>
+<p>分类:<select name="category">{% for c in cats %}<option value="{{ c }}"{% if c == category %} selected{% endif %}>{{ cat_names[c] }}</option>{% endfor %}</select></p>
 <p><input type="submit" value="保存"></p>
 </form>
 <p>[<a href="/announce/{{ a.id }}">返回正文</a>] [<a href="/announcements">返回公告板</a>]</p>
