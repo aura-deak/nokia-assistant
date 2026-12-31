@@ -396,16 +396,25 @@ def _snapshot_response(html_bytes, filename, url=SNAPSHOT_URL):
 
 
 def _novel_full_html(novel, text, chapters):
-    """把整本小说拼成一份含章节标题的简单 HTML。"""
+    """把整本小说拼成一份含章节标题的简单 HTML。
+
+    有分章时顶部生成目录链接（<a href="#cN">），章节标题用 <a id="cN"> 锚点，
+    供功能机浏览器页面内跳转。"""
     title = novel["title"] or "小说"
     parts = ["<!doctype html><html><head><meta charset=\"utf-8\">",
              "<title>%s</title></head><body>" % html_mod.escape(title),
              "<h1>%s</h1>" % html_mod.escape(title)]
     if not chapters:
         chapters = [{"t": "全文", "o": 0}]
+    else:
+        parts.append("<p>目录：</p>")
+        for i, ch in enumerate(chapters):
+            parts.append('<p><a href="#c%d">%s</a></p>'
+                         % (i, html_mod.escape(ch["t"] or "第%d章" % (i + 1))))
     for i, ch in enumerate(chapters):
         seg = _chapter_slice(text, chapters, i)
-        parts.append("<h2>%s</h2>" % html_mod.escape(ch["t"]))
+        parts.append('<p><a id="c%d">%s</a></p>'
+                     % (i, html_mod.escape(ch["t"] or "第%d章" % (i + 1))))
         parts.append("<p>" + html_mod.escape(seg).replace("\n", "<br>") + "</p>")
     parts.append("</body></html>")
     return "".join(parts).encode("utf-8")
