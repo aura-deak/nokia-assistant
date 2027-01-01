@@ -1878,6 +1878,15 @@ check("倒计日名称可加密解密",
 check("倒计日名称无密钥保持明文",
       _countdown._enc(None, "明文日") == "明文日"
       and _countdown._dec(None, _encname) == _encname, "")
+# 主页倒计日块：登录未锁定时按临近排序；游客为空
+with _appmod.app.app_context():
+    _home = _countdown.home_items({"id": uid, "username": UNAME})
+check("主页倒计日条目按临近排序",
+      isinstance(_home, list) and len(_home) >= 1
+      and all(a["next"] <= b["next"] for a, b in zip(_home, _home[1:])
+              if a["next"] and b["next"]), [it["name"] for it in _home])
+check("游客主页无倒计日块",
+      _countdown.home_items(None) == [], "")
 r = s.get(BASE + "/countdown?pid=%d" % cid2, allow_redirects=False)
 check("倒计日详情页可访问", r.status_code == 200, r.status_code)
 _y2, _m2, _d2 = _ymd(20)
@@ -1925,16 +1934,17 @@ check("库外节日值被拒退化为普通日期条目",
       r.status_code == 302
       and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?"
              " AND repeat='holiday'", (uid,)) == 0, r.status_code)
-r = s.post(BASE + "/countdown/add", data={"name": "放假倒计时",
+r = s.post(BASE + "/countdown/add", data={"name": "",
                                           "year": "", "month": "", "day": "",
                                           "repeat": "none",
                                           "holiday": "Spring Festival"},
            allow_redirects=False)
 hrow = q1("SELECT * FROM countdowns WHERE user_id=? AND repeat='holiday'",
           (uid,))
-check("节日重复项新增成功（target存节日键）",
+check("节日重复项新增成功（免名称自动落节日名）",
       r.status_code == 302 and hrow is not None
-      and hrow["target"] == "Spring Festival", hrow)
+      and hrow["target"] == "Spring Festival"
+      and hrow["name"] == "春节", hrow)
 hid = hrow["id"] if hrow else 0
 r = s.get(BASE + "/countdown?pid=%d" % hid, allow_redirects=False)
 check("节日重复项详情页可访问", r.status_code == 200, r.status_code)

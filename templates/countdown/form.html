@@ -12,7 +12,7 @@
 月
 <input type="number" name="day" size="2" min="1" max="31" value="{{ item.row.target[8:10] if item and item.target else today.day }}" maxlength="2">
 日</p>
-<p>节日重复（选了节日则忽略上面日期与本项重复）:<br>
+<p>节日重复（选了节日则忽略名称、上面日期与本项重复，名称默认用节日名）:<br>
 <select name="holiday">
 <option value="">不用节日</option>
 {% for key, label in holiday_choices %}

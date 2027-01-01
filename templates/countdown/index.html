@@ -2,7 +2,7 @@
 {% block title %}倒计日 - 诺基亚助手{% endblock %}
 {% block body %}
 <h2>倒计日</h2>
-<p>记录重要日期，支持每天/每周/每月/每年（公历或农历）重复，也可用节日重复自动倒数法定节假日。名称可用隐私密码加密（与 AI 聊天同款）。</p>
+<p>记录重要日期，支持多种重复周期与节日重复。</p>
 {% if items %}
 <p>我的倒计日:
 {% for it in items %}{% if not loop.first %} · {% endif %}<a href="/countdown?pid={{ it.row.id }}">{{ it.name }}</a>{% endfor %}
@@ -10,9 +10,9 @@
 {% endif %}
 {% if cur %}
 <hr>
-<h1 style="text-align:center">{{ cur.next or cur.row.target }}{{ "（" ~ cur.name ~ "）" if cur.next else "" }}</h1>
-<h2 style="text-align:center">{{ cur.name }}{% if cur.holiday_name %}（{{ cur.holiday_name }}）{% endif %} · {{ cur.dist }}</h2>
-<p style="text-align:center">{% if cur.repeat == "holiday" %}节日重复：自动倒数法定节假日{% else %}日期: {{ cur.row.target }}{% if cur.repeat != "none" %} · {{ repeat_names[cur.repeat] }}{% endif %}{% endif %}</p>
+<h1 style="text-align:center">{{ cur.name }}{% if cur.holiday_name %}（{{ cur.holiday_name }}）{% endif %}</h1>
+<h2 style="text-align:center">{{ cur.dist }}</h2>
+<p style="text-align:center">{{ cur.date_str }}{% if cur.repeat != "none" %} · {{ repeat_names[cur.repeat] }}{% endif %}</p>
 <p style="text-align:center">[<a href="/countdown/edit/{{ cur.row.id }}">修改</a>] [<a href="/countdown/del/{{ cur.row.id }}">删除</a>]</p>
 {% endif %}
 <p>[<a href="/countdown/new">新增倒计日</a>]</p>

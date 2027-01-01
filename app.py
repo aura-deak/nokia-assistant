@@ -112,6 +112,10 @@ def create_app():
     def index():
         db = get_db()
         user = current_user()
+        cd_items = countdown.home_items(user)
+        for it in cd_items:
+            it["repeat_label"] = countdown.REPEAT_NAMES.get(
+                it["repeat"], "")
         reader_key = announce._reader_key(user)
         if reader_key:
             letters = announce._unread_all(db, reader_key,
@@ -141,7 +145,8 @@ def create_app():
                                letters=letters, normals=normals,
                                titles=titles, release=release,
                                release_title=(announce._row_title(release)
-                                              if release else ""))
+                                              if release else ""),
+                               cd_items=countdown.home_items(user))
 
     @app.route("/admin/stats")
     def admin_stats():

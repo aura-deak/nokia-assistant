@@ -5,6 +5,14 @@
 <p>未登录。公告板无需登录即可阅读，登录后解锁全部功能。</p>
 <p>[<a href="/login">登录</a>] [<a href="/register">注册</a>]</p>
 {% endif %}
+{% if cd_items %}
+<hr>
+{% for it in cd_items %}
+<h1 style="text-align:center">{{ it.name }}{% if it.holiday_name %}（{{ it.holiday_name }}）{% endif %}</h1>
+<h2 style="text-align:center">{{ it.dist }}</h2>
+<p style="text-align:center">{{ it.date_str }}{% if it.repeat != "none" %} · {{ it.repeat_label }}{% endif %}</p>
+{% endfor %}
+{% endif %}
 <hr>
 <p><b>给用户的信</b></p>
 <ul>

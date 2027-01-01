@@ -1,5 +1,5 @@
 """倒计日：记录重要日期，支持周期重复。
-- /countdown            列表 + 详情（选中一条居中展示：h1 日期、h2 距离）
+- /countdown            详情页（选中一条：h1 名称、h2 距离、p 日期·重复）
 - /countdown/new        新增表单页（年月日三个数字框 + 节日预设）
 - /countdown/add        新增提交
 - /countdown/edit/<id>  修改表单页
@@ -9,12 +9,14 @@
 year（每年公历）/ lunar（每年农历）。
 节日重复：下拉选「最近的法定节假日」或库内具体节日（选项从
 chinese_calendar 数据现场提取，不硬编码），自带每年重复语义，
-选中后日期与重复被忽略；库里已没有未来该节假日时显示「数据库暂无信息」。
+选中后日期与重复被忽略、名称可空（默认节日中文名）；
+库里已没有未来该节假日时显示「数据库暂无信息」。
 农历重复用 zhdate 纯算法换算：存入的公历日期先转农历月日，
 之后每年再换算回公历；闰月日期在无闰月的年份按同月平月过。
 holiday 特殊项 target 存节日英文键（旧数据空串=最近一个）。
 名称支持隐私密码加密（与 AI 聊天同款 secure 密钥）；已锁定时页面
-只显示解锁表单。无网络请求，无 SSRF 面。"""
+只显示解锁表单。登录用户全部倒计日按临近排序展示在主页。
+无网络请求，无 SSRF 面。"""
 
 import datetime
 
@@ -40,6 +42,7 @@ REPEATS = [
     ("holiday", "法定节假日（特殊）"),
 ]
 REPEAT_NAMES = dict(REPEATS)
+REPEAT_NAMES["holiday"] = "节日重复"
 # 表单「重复」单选不含 holiday：假期自带重复语义，走节日预设
 RADIO_REPEATS = [(k, v) for k, v in REPEATS if k != "holiday"]
 
@@ -274,8 +277,8 @@ def _rows(uid):
 
 
 def _decorate(rows, today, key=None):
-    """给每行附加 next（下一次日期）、dist（距离文案）、name（解密后名称）。
-    holiday 项 target 为空，动态计算离下一个法定节假日的天数。"""
+    """给每行附加 next（下一次日期）、dist（距离文案）、name（解密后名称）
+    与 date_str（展示用日期行）。节日重复项 target 存节日键，动态计算。"""
     out = []
     for r in rows:
         repeat = r["repeat"] or "none"
@@ -286,7 +289,9 @@ def _decorate(rows, today, key=None):
                 r["target"] or "", today)
             out.append({"row": r, "target": None, "repeat": repeat,
                         "next": nxt, "dist": dist, "past": past,
-                        "name": name, "holiday_name": holiday_name})
+                        "name": name, "holiday_name": holiday_name,
+                        "date_str": (nxt.strftime("%Y-%m-%d")
+                                     if nxt else "")})
             continue
         t = _parse_date(r["target"])
         if t is None:
@@ -295,8 +300,21 @@ def _decorate(rows, today, key=None):
             nxt, dist, past = _distance(t, today, repeat)
         out.append({"row": r, "target": t, "repeat": repeat,
                     "next": nxt, "dist": dist, "past": past,
-                    "name": name, "holiday_name": ""})
+                    "name": name, "holiday_name": "",
+                    "date_str": r["target"] or ""})
     return out
+
+
+def home_items(user):
+    """主页倒计日块：登录且未锁定时返回按临近排序的条目，否则空列表。
+    排序：未过期的按日期从近到远，已过/无效的排最后。"""
+    if not user or _locked(user):
+        return []
+    today = datetime.date.today()
+    items = _decorate(_rows(user["id"]), today, _cd_key(user))
+    items.sort(key=lambda it: (it["past"] or it["next"] is None,
+                               it["next"] or datetime.date.max))
+    return items
 
 
 def _clean(s, limit=40):
@@ -306,7 +324,8 @@ def _clean(s, limit=40):
 
 def _form_args():
     """解析表单：名称、年月日三个数字框、重复类型、节日预设。
-    节日重复选中（holiday 非空且在库内名称集合）时日期与重复被忽略。"""
+    节日重复选中（holiday 非空且在库内名称集合）时日期与重复被忽略，
+    名称可空（落库用节日中文名）。"""
     name = _clean(request.form.get("name"))
     y = request.form.get("year", "").strip()
     m = request.form.get("month", "").strip()
@@ -322,6 +341,11 @@ def _form_args():
     if repeat not in REPEAT_NAMES or repeat == "holiday":
         repeat = "none"
     return name, d, repeat, ""
+
+
+def _holiday_label(key):
+    """节日键 → 显示名（空键=最近法定节假日）。"""
+    return HOLIDAY_ZH.get(key) if key else "法定节假日"
 
 
 @bp.route("/", strict_slashes=False)
@@ -375,6 +399,9 @@ def add():
     user = current_user()
     uid = user["id"]
     name, d, repeat, holiday = _form_args()
+    if repeat == "holiday":
+        # 节日重复自带名称语义：名称可空，默认用节日中文名
+        name = name or _holiday_label(holiday)
     if not name:
         return msg_page("添加失败", ["名称不能为空。"], back="/countdown/new")
     if repeat != "holiday" and d is None:
@@ -422,6 +449,8 @@ def update(cid):
     user = current_user()
     uid = user["id"]
     name, d, repeat, holiday = _form_args()
+    if repeat == "holiday":
+        name = name or _holiday_label(holiday)
     if not name:
         return msg_page("修改失败", ["名称不能为空。"],
                         back="/countdown/edit/%d" % cid)
