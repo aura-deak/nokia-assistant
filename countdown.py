@@ -1,5 +1,6 @@
 """倒计日：记录重要日期，支持周期重复。
-- /countdown            详情页（选中一条：h1 名称、h2 距离、p 日期·重复）
+- /countdown            主页：全部条目按临近排序一页并列展示
+                        （每条居中 h1 名称、h2 距离、p 日期·重复）
 - /countdown/new        新增表单页（年月日三个数字框 + 节日预设）
 - /countdown/add        新增提交
 - /countdown/edit/<id>  修改表单页
@@ -306,7 +307,7 @@ def _decorate(rows, today, key=None):
 
 
 def home_items(user):
-    """主页倒计日块：登录且未锁定时返回按临近排序的条目，否则空列表。
+    """/countdown 主页条目：登录且未锁定时返回按临近排序的条目，否则空列表。
     排序：未过期的按日期从近到远，已过/无效的排最后。"""
     if not user or _locked(user):
         return []
@@ -356,14 +357,8 @@ def index():
     if _locked(user):
         return render_template("ai/locked.html", next="/countdown/")
     today = datetime.date.today()
-    items = _decorate(_rows(uid), today, _cd_key(user))
-    pid = request.values.get("pid")
-    cur = None
-    if pid:
-        cur = next((it for it in items if str(it["row"]["id"]) == pid), None)
-    elif items:
-        cur = items[0]
-    return render_template("countdown/index.html", items=items, cur=cur,
+    items = home_items(user)
+    return render_template("countdown/index.html", items=items,
                            repeat_names=REPEAT_NAMES,
                            max_items=MAX_ITEMS, today=today)
 
@@ -440,7 +435,7 @@ def edit_page(cid):
     key = _cd_key(user)
     item = _decorate([row], datetime.date.today(), key)[0]
     return _render_form(item, "修改倒计日", "/countdown/update/%d" % cid,
-                        "/countdown?pid=%d" % cid)
+                        "/countdown")
 
 
 @bp.route("/update/<int:cid>", methods=["POST"])
@@ -466,7 +461,7 @@ def update(cid):
                "WHERE id=? AND user_id=?",
                (_enc(key, name), target, repeat, cid, uid))
     db.commit()
-    return redirect("/countdown?pid=%d" % cid)
+    return redirect("/countdown")
 
 
 @bp.route("/del/<int:cid>")

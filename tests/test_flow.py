@@ -1887,8 +1887,8 @@ check("主页倒计日条目按临近排序",
               if a["next"] and b["next"]), [it["name"] for it in _home])
 check("游客主页无倒计日块",
       _countdown.home_items(None) == [], "")
-r = s.get(BASE + "/countdown?pid=%d" % cid2, allow_redirects=False)
-check("倒计日详情页可访问", r.status_code == 200, r.status_code)
+r = s.get(BASE + "/countdown", allow_redirects=False)
+check("倒计日主页可访问", r.status_code == 200, r.status_code)
 _y2, _m2, _d2 = _ymd(20)
 r = s.get(BASE + "/countdown/edit/%d" % cid1, allow_redirects=False)
 check("修改表单页可访问", r.status_code == 200, r.status_code)
@@ -1946,8 +1946,8 @@ check("节日重复项新增成功（免名称自动落节日名）",
       and hrow["target"] == "Spring Festival"
       and hrow["name"] == "春节", hrow)
 hid = hrow["id"] if hrow else 0
-r = s.get(BASE + "/countdown?pid=%d" % hid, allow_redirects=False)
-check("节日重复项详情页可访问", r.status_code == 200, r.status_code)
+r = s.get(BASE + "/countdown", allow_redirects=False)
+check("倒计日主页可访问（含节日重复项）", r.status_code == 200, r.status_code)
 r = s.get(BASE + "/countdown/edit/%d" % hid, allow_redirects=False)
 check("节日重复项修改页可访问", r.status_code == 200, r.status_code)
 
