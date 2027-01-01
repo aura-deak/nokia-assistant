@@ -6,7 +6,7 @@
 {% if items %}
 {% for it in items %}
 <hr>
-<h1 style="text-align:center">{{ it.name }}{% if it.holiday_name %}（{{ it.holiday_name }}）{% endif %}</h1>
+<h1 style="text-align:center">{{ it.name }}</h1>
 <h2 style="text-align:center">{{ it.dist }}</h2>
 <p style="text-align:center">{{ it.date_str }}{% if it.repeat != "none" %} · {{ repeat_names[it.repeat] }}{% endif %}</p>
 <p style="text-align:center">[<a href="/countdown/edit/{{ it.row.id }}">修改</a>] [<a href="/countdown/del/{{ it.row.id }}">删除</a>]</p>
