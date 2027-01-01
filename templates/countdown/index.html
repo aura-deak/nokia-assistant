@@ -2,7 +2,7 @@
 {% block title %}倒计日 - 诺基亚助手{% endblock %}
 {% block body %}
 <h2>倒计日</h2>
-<p>记录重要日期，支持每天/每周/每月/每年（公历或农历）重复；也可添加法定节假日特殊项，自动计算离下一个假期开始日的天数。名称可用隐私密码加密（与 AI 聊天同款）。</p>
+<p>记录重要日期，支持每天/每周/每月/每年（公历或农历）重复，也可用节日重复自动倒数法定节假日。名称可用隐私密码加密（与 AI 聊天同款）。</p>
 {% if items %}
 <p>我的倒计日:
 {% for it in items %}{% if not loop.first %} · {% endif %}<a href="/countdown?pid={{ it.row.id }}">{{ it.name }}</a>{% endfor %}
@@ -12,50 +12,8 @@
 <hr>
 <h1 style="text-align:center">{{ cur.next or cur.row.target }}{{ "（" ~ cur.name ~ "）" if cur.next else "" }}</h1>
 <h2 style="text-align:center">{{ cur.name }}{% if cur.holiday_name %}（{{ cur.holiday_name }}）{% endif %} · {{ cur.dist }}</h2>
-<p style="text-align:center">{% if cur.repeat == "holiday" %}自动计算离下一个法定节假日开始日的天数{% else %}日期: {{ cur.row.target }}{% if cur.repeat != "none" %} · {{ repeat_names[cur.repeat] }}{% endif %}{% endif %}</p>
-<p style="text-align:center">[<a href="/countdown?edit={{ cur.row.id }}">修改</a>] [<a href="/countdown/del/{{ cur.row.id }}">删除</a>]</p>
+<p style="text-align:center">{% if cur.repeat == "holiday" %}节日重复：自动倒数法定节假日{% else %}日期: {{ cur.row.target }}{% if cur.repeat != "none" %} · {{ repeat_names[cur.repeat] }}{% endif %}{% endif %}</p>
+<p style="text-align:center">[<a href="/countdown/edit/{{ cur.row.id }}">修改</a>] [<a href="/countdown/del/{{ cur.row.id }}">删除</a>]</p>
 {% endif %}
-{% if edit_item %}
-<hr>
-<h3>修改「{{ edit_item.name }}」</h3>
-<form method="post" action="/countdown/edit/{{ edit_item.row.id }}">
-<p>名称:<br><input type="text" name="name" size="28" value="{{ edit_item.name }}"></p>
-<p>日期:<br><input type="text" name="date" size="12" value="{{ edit_item.row.target }}"{% if edit_item.repeat == "holiday" %} disabled{% endif %}></p>
-<p>节假日:<br>
-<select name="holiday">
-{% for key, label in holiday_choices %}
-<option value="{{ key }}"{% if key == edit_item.row.target %} selected{% endif %}>{{ label }}</option>
-{% endfor %}
-</select></p>
-<p>重复:<br>
-{% for key, label in repeats %}
-<input type="radio" name="repeat" value="{{ key }}"{% if key == edit_item.repeat %} checked{% endif %}>{{ label }}<br>
-{% endfor %}
-</p>
-<p><input type="submit" value="保存"> <a href="/countdown">取消</a></p>
-</form>
-{% else %}
-<hr>
-<h3>新增倒计日</h3>
-{% if items|length >= max_items %}
-<p>已达上限（{{ max_items }} 条），请先删除。</p>
-{% else %}
-<form method="post" action="/countdown/add">
-<p>名称:<br><input type="text" name="name" size="28"></p>
-<p>日期:<br><input type="text" name="date" size="12" placeholder="2026-01-31"></p>
-<p>节假日（选法定节假日时生效）:<br>
-<select name="holiday">
-{% for key, label in holiday_choices %}
-<option value="{{ key }}"{% if loop.first %} selected{% endif %}>{{ label }}</option>
-{% endfor %}
-</select></p>
-<p>重复:<br>
-{% for key, label in repeats %}
-<input type="radio" name="repeat" value="{{ key }}"{% if loop.first %} checked{% endif %}>{{ label }}<br>
-{% endfor %}
-</p>
-<p><input type="submit" value="添加"></p>
-</form>
-{% endif %}
-{% endif %}
+<p>[<a href="/countdown/new">新增倒计日</a>]</p>
 {% endblock %}

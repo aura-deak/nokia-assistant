@@ -1,14 +1,18 @@
 """倒计日：记录重要日期，支持周期重复。
 - /countdown            列表 + 详情（选中一条居中展示：h1 日期、h2 距离）
-- /countdown/add        新增（名称 + 日期 + 重复周期）
-- /countdown/edit/<id>  修改
+- /countdown/new        新增表单页（年月日三个数字框 + 节日预设）
+- /countdown/add        新增提交
+- /countdown/edit/<id>  修改表单页
+- /countdown/update/<id> 修改提交
 - /countdown/del/<id>   删除
 重复周期：none（单次）/ day（每天）/ week（每周）/ month（每月）/
-year（每年公历）/ lunar（每年农历）/ holiday（法定节假日特殊项）。
+year（每年公历）/ lunar（每年农历）。
+节日重复：下拉选「最近的法定节假日」或库内具体节日（选项从
+chinese_calendar 数据现场提取，不硬编码），自带每年重复语义，
+选中后日期与重复被忽略；库里已没有未来该节假日时显示「数据库暂无信息」。
 农历重复用 zhdate 纯算法换算：存入的公历日期先转农历月日，
 之后每年再换算回公历；闰月日期在无闰月的年份按同月平月过。
-holiday 项 target 存空串，动态计算「离下一个法定节假日开始日」的天数
-（chinese_calendar 库，数据随包更新）。
+holiday 特殊项 target 存节日英文键（旧数据空串=最近一个）。
 名称支持隐私密码加密（与 AI 聊天同款 secure 密钥）；已锁定时页面
 只显示解锁表单。无网络请求，无 SSRF 面。"""
 
@@ -36,8 +40,10 @@ REPEATS = [
     ("holiday", "法定节假日（特殊）"),
 ]
 REPEAT_NAMES = dict(REPEATS)
+# 表单「重复」单选不含 holiday：假期自带重复语义，走节日预设
+RADIO_REPEATS = [(k, v) for k, v in REPEATS if k != "holiday"]
 
-# chinese_calendar 节假日英文名 → 中文（Anti-Fascist 70th Day 按纪念日处理）
+# chinese_calendar 节假日英文名 → 中文（仅显示用途；未收录的按英文原文显示）
 HOLIDAY_ZH = {
     "New Year's Day": "元旦",
     "Spring Festival": "春节",
@@ -48,11 +54,24 @@ HOLIDAY_ZH = {
     "National Day": "国庆节",
     "Anti-Fascist 70th Day": "抗战胜利纪念日",
 }
-# 表单可选的具体节日（target 列存英文键，空串=最近一个节假日）
-HOLIDAY_CHOICES = [("",
-                    "最近的一个（任一节日）")] + [
-    (k, v) for k, v in HOLIDAY_ZH.items()
-    if k != "Anti-Fascist 70th Day"]
+# 节日重复选项：从 chinese_calendar 库数据现场提取（不硬编码节日清单），
+# 库内出现过的节日才进下拉框
+def _holiday_names():
+    """库内出现过的节假日英文名集合。"""
+    try:
+        return set(v for v in
+                   chinese_calendar.constants.holidays.values() if v)
+    except Exception:
+        return set()
+
+
+def _holiday_choices():
+    """表单下拉选项：空键=最近法定节假日，其余按库内节日名。"""
+    names = sorted(_holiday_names())
+    return [("", "最近的法定节假日（任一节日）")] + [
+        (n, HOLIDAY_ZH.get(n, n)) for n in names]
+
+
 # 锁定/解锁文案里指代倒计日的提示语
 LOCKED_NOTE = "倒计日名称已加密。"
 
@@ -235,11 +254,12 @@ def _next_holiday(today, which=""):
 
 
 def _holiday_item(target_key, today):
-    """节假日特殊项的 (next, dist, past, 节日名)。
-    target_key 空=最近一个节假日；非空=指定节日。"""
+    """节日重复项的 (next, dist, past, 节日名)。
+    target_key 空=最近的法定节假日；非空=指定节日。
+    库里已没有未来该节假日 / 所有节假日过完时显示「数据库暂无信息」。"""
     h = _next_holiday(today, target_key or "")
     if h is None:
-        return None, "节假日数据暂缺（需更新 chinese_calendar）", False, ""
+        return None, "数据库暂无信息", False, ""
     d, name = h
     diff = (d - today).days
     if diff == 0:
@@ -285,15 +305,23 @@ def _clean(s, limit=40):
 
 
 def _form_args():
+    """解析表单：名称、年月日三个数字框、重复类型、节日预设。
+    节日重复选中（holiday 非空且在库内名称集合）时日期与重复被忽略。"""
     name = _clean(request.form.get("name"))
-    d = _parse_date(request.form.get("date"))
-    repeat = request.form.get("repeat") or "none"
-    if repeat not in REPEAT_NAMES:
-        repeat = "none"
-    holiday = request.form.get("holiday") or ""
-    if holiday not in HOLIDAY_ZH:
+    y = request.form.get("year", "").strip()
+    m = request.form.get("month", "").strip()
+    dd = request.form.get("day", "").strip()
+    holiday = (request.form.get("holiday") or "").strip()
+    valid = _holiday_names()
+    if holiday and holiday not in valid:
         holiday = ""
-    return name, d, repeat, holiday
+    if holiday:
+        return name, None, "holiday", holiday
+    d = _parse_date("%s-%s-%s" % (y or "0", m or "0", dd or "0"))
+    repeat = request.form.get("repeat") or "none"
+    if repeat not in REPEAT_NAMES or repeat == "holiday":
+        repeat = "none"
+    return name, d, repeat, ""
 
 
 @bp.route("/", strict_slashes=False)
@@ -311,16 +339,34 @@ def index():
         cur = next((it for it in items if str(it["row"]["id"]) == pid), None)
     elif items:
         cur = items[0]
-    edit_item = None
-    edit_id = request.values.get("edit")
-    if edit_id:
-        edit_item = next((it for it in items
-                          if str(it["row"]["id"]) == edit_id), None)
     return render_template("countdown/index.html", items=items, cur=cur,
-                           edit_item=edit_item, repeats=REPEATS,
                            repeat_names=REPEAT_NAMES,
-                           holiday_choices=HOLIDAY_CHOICES,
                            max_items=MAX_ITEMS, today=today)
+
+
+def _render_form(item, title, action, back):
+    """添加/修改共用表单页。item 为 None 时是空表单。"""
+    return render_template("countdown/form.html", item=item, title=title,
+                           action=action, back=back,
+                           repeats=RADIO_REPEATS,
+                           repeat_names=REPEAT_NAMES,
+                           holiday_choices=_holiday_choices(),
+                           today=datetime.date.today())
+
+
+@bp.route("/new")
+@login_required
+def new_page():
+    user = current_user()
+    if _locked(user):
+        return render_template("ai/locked.html", next="/countdown/new")
+    db = get_db()
+    n = db.execute("SELECT COUNT(*) FROM countdowns WHERE user_id = ?",
+                   (user["id"],)).fetchone()[0]
+    if n >= MAX_ITEMS:
+        return msg_page("添加失败", ["最多 %d 条，请先删除一些。" % MAX_ITEMS],
+                        back="/countdown")
+    return _render_form(None, "新增倒计日", "/countdown/add", "/countdown")
 
 
 @bp.route("/add", methods=["POST"])
@@ -330,16 +376,17 @@ def add():
     uid = user["id"]
     name, d, repeat, holiday = _form_args()
     if not name:
-        return msg_page("添加失败", ["名称不能为空。"], back="/countdown")
+        return msg_page("添加失败", ["名称不能为空。"], back="/countdown/new")
     if repeat != "holiday" and d is None:
-        return msg_page("添加失败", ["日期格式应为 2026-01-31。"],
-                        back="/countdown")
+        return msg_page("添加失败",
+                        ["日期无效：年 1900-2100，月 1-12，日 1-31。"],
+                        back="/countdown/new")
     db = get_db()
     n = db.execute("SELECT COUNT(*) FROM countdowns WHERE user_id = ?",
                    (uid,)).fetchone()[0]
     if n >= MAX_ITEMS:
         return msg_page("添加失败", ["最多 %d 条，请先删除一些。" % MAX_ITEMS],
-                        back="/countdown")
+                        back="/countdown/new")
     key = _cd_key(user)
     target = holiday if repeat == "holiday" else (
         d.strftime("%Y-%m-%d") if d else "")
@@ -351,14 +398,37 @@ def add():
     return redirect("/countdown")
 
 
-@bp.route("/edit/<int:cid>", methods=["POST"])
+@bp.route("/edit/<int:cid>")
 @login_required
-def edit(cid):
+def edit_page(cid):
+    user = current_user()
+    uid = user["id"]
+    if _locked(user):
+        return render_template("ai/locked.html", next="/countdown")
+    row = get_db().execute(
+        "SELECT id, name, target, repeat FROM countdowns "
+        "WHERE id=? AND user_id=?", (cid, uid)).fetchone()
+    if not row:
+        return msg_page("修改失败", ["没有这条倒计日。"], back="/countdown")
+    key = _cd_key(user)
+    item = _decorate([row], datetime.date.today(), key)[0]
+    return _render_form(item, "修改倒计日", "/countdown/update/%d" % cid,
+                        "/countdown?pid=%d" % cid)
+
+
+@bp.route("/update/<int:cid>", methods=["POST"])
+@login_required
+def update(cid):
     user = current_user()
     uid = user["id"]
     name, d, repeat, holiday = _form_args()
-    if not name or (repeat != "holiday" and d is None):
-        return msg_page("修改失败", ["名称或日期无效。"], back="/countdown")
+    if not name:
+        return msg_page("修改失败", ["名称不能为空。"],
+                        back="/countdown/edit/%d" % cid)
+    if repeat != "holiday" and d is None:
+        return msg_page("修改失败",
+                        ["日期无效：年 1900-2100，月 1-12，日 1-31。"],
+                        back="/countdown/edit/%d" % cid)
     db = get_db()
     key = _cd_key(user)
     target = holiday if repeat == "holiday" else (

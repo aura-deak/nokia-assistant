@@ -1789,31 +1789,51 @@ check("未登录进不了倒计日页", r.status_code in (302, 308), r.status_co
 check("倒计日页后端可访问", s.get(BASE + "/countdown").status_code == 200, "")
 
 _today = datetime.date.today()
-r = s.post(BASE + "/countdown/add", data={"name": "  ", "date": "2027-01-01",
+
+
+def _ymd(delta):
+    """N 天后的 (年, 月, 日) 字符串三元组（模拟三个数字框提交）。"""
+    t = _today + datetime.timedelta(days=delta)
+    return (str(t.year), str(t.month), str(t.day))
+
+
+_y, _m, _d = _ymd(10)
+r = s.post(BASE + "/countdown/add", data={"name": "  ", "year": _y,
+                                          "month": _m, "day": _d,
                                           "repeat": "none"}, allow_redirects=True)
 check("倒计日空名称被拦",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?", (uid,)) == 0, r.status_code)
-r = s.post(BASE + "/countdown/add", data={"name": "坏日期", "date": "2027/01/01",
+r = s.post(BASE + "/countdown/add", data={"name": "坏日期", "year": "2027",
+                                          "month": "13", "day": "1",
                                           "repeat": "none"}, allow_redirects=True)
-check("倒计日坏日期被拦",
+check("倒计日越界月份被拦",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?", (uid,)) == 0, r.status_code)
-r = s.post(BASE + "/countdown/add", data={"name": "新年",
-                                          "date": (_today + datetime.timedelta(days=10)).strftime("%Y-%m-%d"),
+r = s.post(BASE + "/countdown/add", data={"name": "坏日期2", "year": "abcd",
+                                          "month": "1", "day": "1",
+                                          "repeat": "none"}, allow_redirects=True)
+check("倒计日非数字年份被拦",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?", (uid,)) == 0, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "新年", "year": _y,
+                                          "month": _m, "day": _d,
                                           "repeat": "bad"}, allow_redirects=False)
 check("倒计日新增成功（未知周期退化为单次）",
       r.status_code == 302, r.status_code)
 crow = q1("SELECT * FROM countdowns WHERE user_id=? ORDER BY id DESC", (uid,))
 check("倒计日落库正确",
       crow is not None and crow["name"] == "新年"
-      and crow["repeat"] == "none", dict(crow) if crow else None)
+      and crow["repeat"] == "none"
+      and crow["target"] == "%s-%02d-%02d" % (_y, int(_m), int(_d)),
+      dict(crow) if crow else None)
 cid1 = crow["id"] if crow else 0
-r = s.post(BASE + "/countdown/add", data={"name": "农历生日",
-                                          "date": "2000-08-15",
+r = s.post(BASE + "/countdown/add", data={"name": "农历生日", "year": "2000",
+                                          "month": "8", "day": "15",
                                           "repeat": "lunar"}, allow_redirects=False)
 cid2 = qv("SELECT id FROM countdowns WHERE user_id=? ORDER BY id DESC", (uid,))
 check("倒计日农历条目新增成功", r.status_code == 302 and cid2 > cid1, r.status_code)
+check("添加表单页可访问", s.get(BASE + "/countdown/new").status_code == 200, "")
 
 _dist = _countdown._distance(datetime.date(2000, 8, 15),
                              datetime.date(2026, 12, 31), "lunar")
@@ -1842,8 +1862,13 @@ _h3 = _countdown._holiday_item("National Day", datetime.date(2027, 1, 5))
 check("节假日指定国庆只找国庆",
       _h3[0] == datetime.date(2027, 10, 1) and _h3[3] == "国庆节", _h3)
 _h4 = _countdown._holiday_item("New Year's Day", datetime.date(2027, 1, 5))
-check("节假日指定项无数据时优雅降级",
-      _h4[0] is None and "暂缺" in _h4[1], _h4)
+check("节日重复项库内无未来数据时显示数据库暂无信息",
+      _h4[0] is None and _h4[1] == "数据库暂无信息", _h4)
+_choices = _countdown._holiday_choices()
+check("节日重复选项从库数据提取",
+      len(_choices) >= 8 and _choices[0][0] == ""
+      and any(k == "Spring Festival" for k, _ in _choices),
+      (len(_choices), _choices[:3]))
 import secure as _secure
 _ek = _secure.new_key()
 _encname = _countdown._enc(_ek, "秘密日")
@@ -1855,15 +1880,19 @@ check("倒计日名称无密钥保持明文",
       and _countdown._dec(None, _encname) == _encname, "")
 r = s.get(BASE + "/countdown?pid=%d" % cid2, allow_redirects=False)
 check("倒计日详情页可访问", r.status_code == 200, r.status_code)
-r = s.post(BASE + "/countdown/edit/%d" % cid1,
-           data={"name": "新年改", "date": (_today + datetime.timedelta(days=20)).strftime("%Y-%m-%d"),
-                 "repeat": "year"}, allow_redirects=False)
+_y2, _m2, _d2 = _ymd(20)
+r = s.get(BASE + "/countdown/edit/%d" % cid1, allow_redirects=False)
+check("修改表单页可访问", r.status_code == 200, r.status_code)
+r = s.post(BASE + "/countdown/update/%d" % cid1,
+           data={"name": "新年改", "year": _y2, "month": _m2, "day": _d2,
+                 "repeat": "year", "holiday": ""}, allow_redirects=False)
 erow = q1("SELECT * FROM countdowns WHERE id=?", (cid1,))
 check("倒计日修改成功",
       r.status_code == 302 and erow["name"] == "新年改"
       and erow["repeat"] == "year", dict(erow) if erow else r.status_code)
-r = s.post(BASE + "/countdown/edit/%d" % cid1,
-           data={"name": "", "date": "2027-01-01"}, allow_redirects=True)
+r = s.post(BASE + "/countdown/update/%d" % cid1,
+           data={"name": "", "year": "2027", "month": "1", "day": "1"},
+           allow_redirects=True)
 check("倒计日改空名称被拦",
       r.status_code == 200
       and q1("SELECT name FROM countdowns WHERE id=?", (cid1,))["name"]
@@ -1879,36 +1908,38 @@ check("倒计日删别人的没删掉",
       and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid2,)) == 1,
       r.status_code)
 r = s.post(BASE + "/countdown/add", data={"name": "放假倒计时",
-                                          "date": "", "repeat": "holiday"},
+                                          "year": "", "month": "", "day": "",
+                                          "repeat": "none", "holiday": ""},
            allow_redirects=False)
 hrow = q1("SELECT * FROM countdowns WHERE user_id=? AND repeat='holiday'",
           (uid,))
-check("节假日特殊项新增成功（target存空）",
-      r.status_code == 302 and hrow is not None
-      and (hrow["target"] or "") == "", hrow)
-hid = hrow["id"] if hrow else 0
-r = s.get(BASE + "/countdown?pid=%d" % hid, allow_redirects=False)
-check("节假日特殊项详情页可访问", r.status_code == 200, r.status_code)
-r = s.post(BASE + "/countdown/add", data={"name": "春节倒计时",
-                                          "date": "",
-                                          "repeat": "holiday",
+check("空节日不算节日重复",
+      r.status_code == 200
+      and hrow is None, (r.status_code, hrow))
+r = s.post(BASE + "/countdown/add", data={"name": "库外节日", "year": "2027",
+                                          "month": "1", "day": "1",
+                                          "repeat": "none",
+                                          "holiday": "不存在的节日"},
+           allow_redirects=False)
+check("库外节日值被拒退化为普通日期条目",
+      r.status_code == 302
+      and qv("SELECT COUNT(*) FROM countdowns WHERE user_id=?"
+             " AND repeat='holiday'", (uid,)) == 0, r.status_code)
+r = s.post(BASE + "/countdown/add", data={"name": "放假倒计时",
+                                          "year": "", "month": "", "day": "",
+                                          "repeat": "none",
                                           "holiday": "Spring Festival"},
            allow_redirects=False)
-hrow2 = q1("SELECT * FROM countdowns WHERE user_id=? AND target='Spring "
-           "Festival'", (uid,))
-check("指定春节的节假日项新增成功",
-      r.status_code == 302 and hrow2 is not None
-      and hrow2["repeat"] == "holiday", hrow2)
-r = s.get(BASE + "/countdown?pid=%d" % (hrow2["id"] if hrow2 else 0),
-          allow_redirects=False)
-check("指定春节的节假日项详情页可访问", r.status_code == 200, r.status_code)
-if hrow2:
-    _con = _conn()
-    try:
-        _con.execute("DELETE FROM countdowns WHERE id=?", (hrow2["id"],))
-        _con.commit()
-    finally:
-        _con.close()
+hrow = q1("SELECT * FROM countdowns WHERE user_id=? AND repeat='holiday'",
+          (uid,))
+check("节日重复项新增成功（target存节日键）",
+      r.status_code == 302 and hrow is not None
+      and hrow["target"] == "Spring Festival", hrow)
+hid = hrow["id"] if hrow else 0
+r = s.get(BASE + "/countdown?pid=%d" % hid, allow_redirects=False)
+check("节日重复项详情页可访问", r.status_code == 200, r.status_code)
+r = s.get(BASE + "/countdown/edit/%d" % hid, allow_redirects=False)
+check("节日重复项修改页可访问", r.status_code == 200, r.status_code)
 
 # 设置隐私密码后新增倒计日，名称应落密文
 write_cfg(admin_users=[UNAME])
@@ -1916,9 +1947,12 @@ r = s.post(BASE + "/settings/passwd",
            data={"do": "set", "passwd": "1234", "passwd2": "1234"},
            allow_redirects=True)
 check("隐私密码设置成功", r.status_code == 200, r.status_code)
+_y3, _m3, _d3 = _ymd(30)
 r = s.post(BASE + "/countdown/add", data={"name": "加密日子",
-                                          "date": (_today + datetime.timedelta(days=30)).strftime("%Y-%m-%d"),
-                                          "repeat": "none"}, allow_redirects=False)
+                                          "year": _y3, "month": _m3,
+                                          "day": _d3,
+                                          "repeat": "none", "holiday": ""},
+           allow_redirects=False)
 crow2 = q1("SELECT * FROM countdowns WHERE user_id=? AND name LIKE 'passwd_%' "
            "ORDER BY id DESC", (uid,))
 check("设密后倒计日名称落密文",
