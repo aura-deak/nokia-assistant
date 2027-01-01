@@ -3,6 +3,7 @@
 {% block body %}
 <h2>倒计日</h2>
 <p>记录重要日期，支持多种重复周期与节日重复。</p>
+<p>[<a href="/countdown/new">新增倒计日</a>]</p>
 {% if items %}
 {% for it in items %}
 <h1 style="text-align:center">{{ it.name }}</h1>
@@ -13,5 +14,4 @@
 {% else %}
 <p>还没有倒计日，添加一个吧。</p>
 {% endif %}
-<p>[<a href="/countdown/new">新增倒计日</a>]</p>
 {% endblock %}
