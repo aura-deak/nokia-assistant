@@ -11,7 +11,7 @@ import json
 from flask import Blueprint, redirect, render_template, request
 
 from db import get_db
-from helpers import (api_authorized, current_user, is_admin,
+from helpers import (api_authorized, confirm_page, current_user, is_admin,
                      msg_page, now_str)
 
 bp = Blueprint("announce", __name__)
@@ -332,6 +332,20 @@ def edit(aid):
                " WHERE id=?", (title, content, category, aid))
     db.commit()
     return redirect("/announce/%d" % aid)
+
+
+@bp.route("/announce/<int:aid>/delete")
+@admin_required
+def delete_page(aid):
+    """删除确认页：不可逆操作先确认再执行。"""
+    db = get_db()
+    row = db.execute("SELECT title FROM announcements WHERE id=?", (aid,)).fetchone()
+    if not row:
+        return msg_page("删除失败", ["没有这条公告。"], back="/announcements/manage")
+    title = row["title"] or "无标题"
+    return confirm_page("删除公告", "/announce/%d/delete" % aid,
+                        "/announce/%d" % aid,
+                        ["确定删除「%s」吗？已读记录一并删除，不可恢复。" % title])
 
 
 @bp.route("/announce/<int:aid>/delete", methods=["POST"])

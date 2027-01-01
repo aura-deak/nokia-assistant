@@ -1,5 +1,6 @@
 """设置页：账号信息、底栏显隐、偏好模型、意见反馈、
-隐私密码（测试功能）与数据备份 / 恢复 / 注销。"""
+隐私密码（测试功能）与数据备份 / 恢复（上传先预览确认再覆盖）/
+注销。"""
 
 import io
 import json
@@ -12,10 +13,10 @@ from flask import (Blueprint, redirect, render_template, request, send_file)
 
 import secure
 from aikeys import model_options
-from db import NOVEL_DIR, get_db
+from db import DATA_DIR, NOVEL_DIR, get_db
 from feedback import CONTENT_CAP
-from helpers import (NAV_FUNCS, current_user, login_required, logout_user,
-                     msg_page, now_str)
+from helpers import (NAV_FUNCS, confirm_page, current_user, login_required,
+                     logout_user, msg_page, now_str)
 
 bp = Blueprint("settings", __name__)
 
@@ -273,10 +274,14 @@ def backup():
                      download_name="nokia-backup.zip")
 
 
+RESTORE_STAGING = "restore_staging"
+
+
 @bp.route("/settings/restore", methods=["POST"])
 @login_required
 def restore():
-    """上传 ZIP 整账号覆盖：先校验密码与文件，再替换全部数据。"""
+    """恢复第一步：校验密码与文件后暂存，出确认页（覆盖不可逆）。
+    确认后经 /settings/restore/confirm 执行覆盖。"""
     user = current_user()
     db = get_db()
     uid = user["id"]
@@ -287,8 +292,9 @@ def restore():
     f = request.files.get("file")
     if f is None or not f.filename:
         return msg_page("恢复失败", ["请选择备份 ZIP 文件。"], back="/settings")
+    raw = f.read()
     try:
-        zf = zipfile.ZipFile(io.BytesIO(f.read()))
+        zf = zipfile.ZipFile(io.BytesIO(raw))
         if sum(i.file_size for i in zf.infolist()) > 32 * 1024 * 1024:
             raise ValueError("too large")
         data = json.loads(zf.read("data.json").decode("utf-8"))
@@ -296,6 +302,39 @@ def restore():
             raise ValueError("bad data")
     except Exception:
         return msg_page("恢复失败", ["备份文件格式不正确或过大。"], back="/settings")
+    path = os.path.join(DATA_DIR, "%s.%d.zip" % (RESTORE_STAGING, uid))
+    with open(path, "wb") as out:
+        out.write(raw)
+    return confirm_page("确认恢复",
+                        "/settings/restore/confirm", "/settings",
+                        ["恢复将覆盖当前账号的全部数据（小说、AI 对话、"
+                         "RSS 订阅等），现有数据不可恢复。"],
+                        button="确认覆盖恢复")
+
+
+@bp.route("/settings/restore/confirm", methods=["POST"])
+@login_required
+def restore_confirm():
+    """恢复第二步：确认后读取暂存 ZIP 整账号覆盖。"""
+    user = current_user()
+    db = get_db()
+    uid = user["id"]
+    path = os.path.join(DATA_DIR, "%s.%d.zip" % (RESTORE_STAGING, uid))
+    if not os.path.exists(path):
+        return msg_page("恢复失败", ["没有待恢复的备份，请重新上传。"],
+                        back="/settings")
+    try:
+        zf = zipfile.ZipFile(path)
+        data = json.loads(zf.read("data.json").decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("bad data")
+    except Exception:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return msg_page("恢复失败", ["备份文件已失效，请重新上传。"],
+                        back="/settings")
 
     def pick(name):
         rows = data.get(name) or []
@@ -412,6 +451,10 @@ def restore():
             except OSError:
                 pass
         return msg_page("恢复失败", ["备份内容有误，请检查文件后重试。"], back="/settings")
+    try:
+        os.remove(path)
+    except OSError:
+        pass
     secure.forget_key(uid)
     return msg_page("数据已恢复", ["账号数据已按备份覆盖。"], back="/settings")
 

@@ -72,11 +72,11 @@
 </form>
 </details>
 <details><summary><b>恢复备份</b></summary>
-<p>上传将覆盖当前账号的全部数据。</p>
+<p>上传后先预览确认，再覆盖当前账号的全部数据。</p>
 <form method="post" action="/settings/restore" enctype="multipart/form-data">
 <p>备份 ZIP：<input type="file" name="file"></p>
 {% if passwd_set %}<p>隐私密码：<input type="password" name="passwd" maxlength="4" size="4" inputmode="numeric"></p>{% endif %}
-<p><input type="submit" value="上传并覆盖"></p>
+<p><input type="submit" value="上传预览"></p>
 </form>
 </details>
 <details><summary><b>注销账号</b></summary>

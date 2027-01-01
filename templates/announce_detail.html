@@ -7,8 +7,7 @@
 <p>{{ a.content|nl2br }}</p>
 <p>已读人数：{{ read_count }}</p>
 {% if admin %}
-<p>[<a href="/announce/{{ a.id }}/edit">编辑</a>]</p>
-<form method="post" action="/announce/{{ a.id }}/delete"><input type="submit" value="删除"></form>
+<p>[<a href="/announce/{{ a.id }}/edit">编辑</a>] [<a href="/announce/{{ a.id }}/delete">删除</a>]</p>
 {% endif %}
 <p>[<a href="/announcements">返回公告板</a>]</p>
 {% endblock %}

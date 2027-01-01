@@ -29,7 +29,8 @@ import secure
 from aikeys import model_display, model_options, resolve_model, valid_label
 from aitools import build_tools
 from db import DB_PATH, get_db
-from helpers import current_user, guest_key, is_privileged, login_required, msg_page, now_str
+from helpers import (confirm_page, current_user, guest_key, is_privileged,
+                     login_required, msg_page, now_str)
 from quota import quota_view
 
 bp = Blueprint("ai", __name__, url_prefix="/ai")
@@ -544,6 +545,21 @@ def retry(cid):
             db.commit()
             _start_generation(cid, key)
     return redirect("/ai/c/%d" % cid)
+
+
+@bp.route("/c/<int:cid>/delete")
+def delete_page(cid):
+    """删除确认页：不可逆操作先确认再执行。游客也可用（会话按归属校验）。"""
+    user = current_user()
+    if _locked(user):
+        return redirect("/ai/")
+    db = get_db()
+    key = _chat_key(user)
+    conv = _own_conv(db, cid, user)
+    title = _dec(key, conv["title"] or "新会话")
+    return confirm_page("删除会话", "/ai/c/%d/delete" % cid, "/ai/c/%d" % cid,
+                        ["确定删除「%s」吗？会话与全部消息将删除，不可恢复。"
+                         % title], button="确认删除")
 
 
 @bp.route("/c/<int:cid>/delete", methods=["POST"])

@@ -13,7 +13,7 @@ from flask import Blueprint, redirect, render_template, request
 
 from browse import FETCH_CAP, _check_host, _allowed_by_robots, _http_get
 from db import get_db
-from helpers import current_user, login_required, msg_page, now_str
+from helpers import confirm_page, current_user, login_required, msg_page, now_str
 from quota import quota_view
 
 bp = Blueprint("rss", __name__, url_prefix="/rss")
@@ -227,6 +227,20 @@ def feed(fid):
     items = entries[start:start + PAGE_SIZE]
     return render_template("rss/feed.html", feed=row, items=items,
                            page=page, total_pages=total_pages)
+
+
+@bp.route("/feed/<int:fid>/delete")
+@login_required
+def delete_page(fid):
+    """退订确认页：不可逆操作先确认再执行。"""
+    uid = current_user()["id"]
+    row = get_db().execute(
+        "SELECT title FROM rss_feeds WHERE id = ? AND user_id = ?",
+        (fid, uid)).fetchone()
+    if not row:
+        return msg_page("退订失败", ["没有这个订阅。"], back="/rss")
+    return confirm_page("退订", "/rss/feed/%d/delete" % fid, "/rss",
+                        ["确定退订「%s」吗？" % row["title"]])
 
 
 @bp.route("/feed/<int:fid>/delete", methods=["POST"])

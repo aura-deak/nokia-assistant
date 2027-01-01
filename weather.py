@@ -1,7 +1,7 @@
 """天气：Open-Meteo（无密钥，自带地理编码），失败降级 wttr.in 纯 JSON。
 - /weather          存了地点时直接展示该地天气；没存过则显示查询页
 - /weather/save     查看某地天气时存为常用地点（存名称+经纬度+行政区）
-- /weather/del/<id> 删除已存地点
+- /weather/del/<id> 删除确认页（GET）+ 执行删除（POST）
 - 地理编码 /v1/search 支持中文地名（language=zh 返回中文行政区名）
 - wttr.in 降级：?format=j1 拿 JSON，只取当前天气
 固定域名硬编码，不把用户输入拼进 URL 主机部分，无 SSRF 面。"""
@@ -11,7 +11,7 @@ from flask import Blueprint, render_template, request, redirect
 from flask import g
 
 from db import get_db
-from helpers import login_required, msg_page, current_user
+from helpers import login_required, msg_page, current_user, confirm_page
 
 bp = Blueprint("weather", __name__, url_prefix="/weather")
 
@@ -249,6 +249,20 @@ def save_place():
 
 
 @bp.route("/del/<int:pid>")
+@login_required
+def del_place_page(pid):
+    """删除确认页：不可逆操作先确认再执行。"""
+    uid = current_user()["id"]
+    row = get_db().execute(
+        "SELECT name FROM weather_places WHERE id = ? AND user_id = ?",
+        (pid, uid)).fetchone()
+    if not row:
+        return msg_page("删除失败", ["没有这个已存地点。"], back="/weather")
+    return confirm_page("删除地点", "/weather/del/%d" % pid, "/weather",
+                        ["确定删除「%s」吗？删除后不可恢复。" % row["name"]])
+
+
+@bp.route("/del/<int:pid>", methods=["POST"])
 @login_required
 def del_place(pid):
     """删除一个已存地点。"""

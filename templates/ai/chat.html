@@ -50,7 +50,5 @@
 <p><textarea name="content" rows="4" cols="28"></textarea></p>
 <p><input type="submit" value="发送"></p>
 </form>
-<form method="post" action="/ai/c/{{ conv.id }}/delete">
-<p><input type="submit" value="删除本会话"></p>
-</form>
+<p>[<a href="/ai/c/{{ conv.id }}/delete">删除本会话</a>]</p>
 {% endblock %}

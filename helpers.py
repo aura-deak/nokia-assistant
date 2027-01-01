@@ -186,6 +186,13 @@ def msg_page(title, body_lines, back="/"):
                            body_lines=body_lines, back=back)
 
 
+def confirm_page(title, action, cancel, lines=(), button="确认删除"):
+    """删除等不可逆操作的二次确认页：确认表单（POST action）+ 取消链接。
+    全站无 JS，不可逆操作一律先经本页再执行。"""
+    return render_template("confirm.html", title=title, action=action,
+                           cancel=cancel, lines=lines, button=button)
+
+
 def nl2br(text):
     """转义后把换行转成 <br>，用于服务端渲染的文本。
     注意：Markup.replace 会转义参数，须先转回普通 str 再替换。"""

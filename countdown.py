@@ -5,7 +5,7 @@
 - /countdown/add        新增提交
 - /countdown/edit/<id>  修改表单页
 - /countdown/update/<id> 修改提交
-- /countdown/del/<id>   删除
+- /countdown/del/<id>   删除确认页（GET）+ 执行删除（POST）
 重复周期：none（单次）/ day（每天）/ week（每周）/ month（每月）/
 year（每年公历）/ lunar（每年农历）。
 节日重复：下拉选「最近的法定节假日」或库内具体节日（选项从
@@ -27,7 +27,7 @@ import zhdate
 from flask import Blueprint, render_template, request, redirect
 
 from db import get_db
-from helpers import login_required, msg_page, current_user
+from helpers import login_required, msg_page, current_user, confirm_page
 import secure
 
 bp = Blueprint("countdown", __name__, url_prefix="/countdown")
@@ -465,6 +465,22 @@ def update(cid):
 
 
 @bp.route("/del/<int:cid>")
+@login_required
+def delete_page(cid):
+    """删除确认页：不可逆操作先确认再执行。"""
+    user = current_user()
+    row = get_db().execute(
+        "SELECT id, name, target, repeat FROM countdowns "
+        "WHERE id=? AND user_id=?", (cid, user["id"])).fetchone()
+    if not row:
+        return msg_page("删除失败", ["没有这条倒计日。"], back="/countdown")
+    key = _cd_key(user)
+    name = _dec(key, row["name"])
+    return confirm_page("删除倒计日", "/countdown/del/%d" % cid, "/countdown",
+                        ["确定删除「%s」吗？删除后不可恢复。" % name])
+
+
+@bp.route("/del/<int:cid>", methods=["POST"])
 @login_required
 def delete(cid):
     db = get_db()

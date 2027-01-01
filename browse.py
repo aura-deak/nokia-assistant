@@ -21,7 +21,8 @@ from flask import Blueprint, render_template, request
 from ssrfguard import AddressTable, Policy
 
 from db import get_db
-from helpers import CONFIG_PATH, current_user, login_required, msg_page, now_str
+from helpers import (CONFIG_PATH, confirm_page, current_user, login_required,
+                     msg_page, now_str)
 
 bp = Blueprint("browse", __name__)
 
@@ -767,6 +768,20 @@ def links_add():
     get_db().commit()
     from flask import redirect
     return redirect("/browse")
+
+
+@bp.route("/browse/links/<int:lid>/delete")
+@login_required
+def links_delete_page(lid):
+    """删除确认页：不可逆操作先确认再执行。"""
+    uid = current_user()["id"]
+    row = get_db().execute(
+        "SELECT name FROM quick_links WHERE id = ? AND user_id = ?",
+        (lid, uid)).fetchone()
+    if not row:
+        return msg_page("删除失败", ["没有这个快捷入口。"], back="/browse")
+    return confirm_page("删除快捷入口", "/browse/links/%d/delete" % lid,
+                        "/browse", ["确定删除「%s」吗？" % row["name"]])
 
 
 @bp.route("/browse/links/<int:lid>/delete", methods=["POST"])

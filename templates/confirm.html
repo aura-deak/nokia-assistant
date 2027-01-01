@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - 诺基亚助手{% endblock %}
+{% block body %}
+<h2>{{ title }}</h2>
+{% for line in lines %}<p>{{ line }}</p>
+{% endfor %}
+<form method="post" action="{{ action }}">
+<p><input type="submit" value="{{ button }}"> [<a href="{{ cancel }}">取消</a>]</p>
+</form>
+{% endblock %}

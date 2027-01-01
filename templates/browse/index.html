@@ -25,7 +25,7 @@
 <hr>
 <p>快捷入口:<br>
 {% for l in links %}{% if l.custom and not loop.previtem or loop.first and l.custom %}<br>{% endif %}[<a href="/browse?url={{ l.url|urlencode }}">{{ l.name }}</a>]
-{% if l.custom %}<form method="post" action="/browse/links/{{ l.lid }}/delete"><input type="submit" value="删"></form>{% endif %}
+{% if l.custom %}[<a href="/browse/links/{{ l.lid }}/delete">删</a>]{% endif %}
 {% endfor %}</p>
 <p>添加快捷入口:<br>
 <form method="post" action="/browse/links/add">

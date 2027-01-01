@@ -12,7 +12,7 @@
 <p>我的订阅（{{ total }}/{{ limit }}）:</p>
 {% for f in feeds %}
 <p><a href="/rss/feed/{{ f.id }}">{{ f.title }}</a><br>{{ f.url[:60] }}
-<form method="post" action="/rss/feed/{{ f.id }}/delete"><input type="submit" value="退订"></form></p>
+[<a href="/rss/feed/{{ f.id }}/delete">退订</a>]</p>
 {% endfor %}
 {% else %}
 <p>还没有订阅。在下面填入 RSS/Atom 网址即可订阅。</p>

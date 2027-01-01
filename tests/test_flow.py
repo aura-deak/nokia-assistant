@@ -1024,6 +1024,16 @@ try:
           s.get(BASE + "/ai/c/%d" % gcid).status_code == 404, "")
     check("游客看不到登录用户会话",
           g.get(BASE + "/ai/c/%d" % cid).status_code == 404, "")
+    check("游客会话删除确认页可访问且未删",
+          g.get(BASE + "/ai/c/%d/delete" % gcid).status_code == 200
+          and qv("SELECT COUNT(*) FROM conversations WHERE id=?", (gcid,)) == 1,
+          "")
+    r = g.post(BASE + "/ai/c/%d/delete" % gcid, allow_redirects=False)
+    check("游客会话删除成功",
+          r.status_code == 302
+          and qv("SELECT COUNT(*) FROM conversations WHERE id=?", (gcid,)) == 0
+          and qv("SELECT COUNT(*) FROM messages WHERE conv_id=?", (gcid,)) == 0,
+          r.status_code)
 
     # 非特权用户请求 magpie → 静默回退免费模型
     u2name = "用户二" + SUFFIX
@@ -1299,6 +1309,11 @@ check("恢复前数据已改动",
 r = bu.post(BASE + "/settings/restore",
             files={"file": ("backup.zip", backup_zip, "application/zip")},
             allow_redirects=True)
+check("上传预览出确认页且未覆盖",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM novels WHERE owner_id=?", (uid_b,)) == 2,
+      r.status_code)
+r = bu.post(BASE + "/settings/restore/confirm", allow_redirects=True)
 check("上传恢复成功", r.status_code == 200, r.status_code)
 check("恢复后小说数量还原",
       qv("SELECT COUNT(*) FROM novels WHERE owner_id=?", (uid_b,)) == 1
@@ -1339,6 +1354,11 @@ check("错误隐私密码不能恢复",
 r = bu.post(BASE + "/settings/restore",
             files={"file": ("backup.zip", backup_zip, "application/zip")},
             data={"passwd": "2468"}, allow_redirects=True)
+check("正确隐私密码出确认页",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM novels WHERE owner_id=?", (uid_b,)) == 2,
+      r.status_code)
+r = bu.post(BASE + "/settings/restore/confirm", allow_redirects=True)
 check("正确隐私密码可恢复",
       r.status_code == 200
       and qv("SELECT COUNT(*) FROM novels WHERE owner_id=?", (uid_b,)) == 1,
@@ -1670,6 +1690,11 @@ check("保存坏参数被拦",
       r.status_code)
 wpid = wp["id"] if wp else 0
 r = s.get(BASE + "/weather/del/%d" % wpid, allow_redirects=False)
+check("删除地点确认页可访问且未删",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM weather_places WHERE id=?", (wpid,)) == 1,
+      r.status_code)
+r = s.post(BASE + "/weather/del/%d" % wpid, allow_redirects=False)
 check("删除地点成功",
       r.status_code == 302
       and qv("SELECT COUNT(*) FROM weather_places WHERE id=?", (wpid,)) == 0,
@@ -1759,6 +1784,11 @@ try:
           and qv("SELECT COUNT(*) FROM rss_feeds WHERE user_id=?", (uid,))
           == before_f, r.status_code)
 
+    r = _tc3.get("/rss/feed/%d/delete" % fidm, follow_redirects=False)
+    check("RSS退订确认页可访问且未退订",
+          r.status_code == 200
+          and qv("SELECT COUNT(*) FROM rss_feeds WHERE id=?", (fidm,)) == 1,
+          r.status_code)
     r = _tc3.post("/rss/feed/%d/delete" % fidm, follow_redirects=False)
     check("RSS退订成功",
           r.status_code == 302
@@ -1907,13 +1937,18 @@ check("倒计日改空名称被拦",
       and q1("SELECT name FROM countdowns WHERE id=?", (cid1,))["name"]
       == "新年改", r.status_code)
 r = s.get(BASE + "/countdown/del/%d" % cid1, allow_redirects=False)
+check("倒计日删除确认页可访问且未删",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid1,)) == 1,
+      r.status_code)
+r = s.post(BASE + "/countdown/del/%d" % cid1, allow_redirects=False)
 check("倒计日删除成功",
       r.status_code == 302
       and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid1,)) == 0,
       r.status_code)
 r = s.get(BASE + "/countdown/del/%d" % (cid2 + 999), allow_redirects=False)
 check("倒计日删别人的没删掉",
-      r.status_code == 302
+      r.status_code == 200
       and qv("SELECT COUNT(*) FROM countdowns WHERE id=?", (cid2,)) == 1,
       r.status_code)
 r = s.post(BASE + "/countdown/add", data={"name": "放假倒计时",
@@ -1976,8 +2011,8 @@ crow3 = q1("SELECT * FROM countdowns WHERE id=?", (cid3,))
 check("解除密码后倒计日名称恢复明文",
       r.status_code == 200 and crow3 is not None
       and crow3["name"] == "加密日子", dict(crow3) if crow3 else None)
-r = s.get(BASE + "/countdown/del/%d" % cid3, allow_redirects=False)
-r = s.get(BASE + "/countdown/del/%d" % hid, allow_redirects=False)
+r = s.post(BASE + "/countdown/del/%d" % cid3, allow_redirects=False)
+r = s.post(BASE + "/countdown/del/%d" % hid, allow_redirects=False)
 
 # ---- 7a. 设置页：底栏功能显隐（数据库 + 后端函数）----
 import settings as _settings
@@ -2207,6 +2242,12 @@ check("公告越界页夹到末页",
       rows_p2 is not None and page2 == min(page1 + 1, pages1), "")
 
 for _row in q("SELECT id FROM announcements WHERE content LIKE ?", ("%" + SUFFIX,)):
+    r = s.get(BASE + "/announce/%d/delete" % _row["id"], allow_redirects=False)
+    if _row["id"] == _untitled_id:
+        check("公告删除确认页可访问且未删",
+              r.status_code == 200
+              and qv("SELECT COUNT(*) FROM announcements WHERE id=?",
+                     (_untitled_id,)) == 1, r.status_code)
     s.post(BASE + "/announce/%d/delete" % _row["id"])
 check("管理员删除公告与清理",
       qv("SELECT COUNT(*) FROM announcements WHERE content LIKE ?",
@@ -2418,6 +2459,11 @@ check("浏览页添加快捷入口",
       r.status_code == 302 and lrow is not None
       and lrow["name"] == "测试站" + SUFFIX, dict(lrow) if lrow else r.status_code)
 lid = lrow["id"] if lrow else 0
+r = s.get(BASE + "/browse/links/%d/delete" % lid, allow_redirects=False)
+check("快捷入口删除确认页可访问且未删",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM quick_links WHERE id=?", (lid,)) == 1,
+      r.status_code)
 r = s.post(BASE + "/browse/links/%d/delete" % lid, allow_redirects=False)
 check("浏览页删除快捷入口",
       r.status_code == 302
@@ -2450,6 +2496,11 @@ check("反馈管理管理员可访问",
 check("反馈管理游客被重定向",
       requests.get(BASE + "/admin/feedback",
                    allow_redirects=False).status_code == 302, "")
+r = s.get(BASE + "/admin/feedback/%d/delete" % fid, allow_redirects=False)
+check("反馈删除确认页可访问且未删",
+      r.status_code == 200
+      and qv("SELECT COUNT(*) FROM feedback WHERE id=?", (fid,)) == 1,
+      r.status_code)
 r = s.post(BASE + "/admin/feedback/%d/delete" % fid, allow_redirects=False)
 check("管理员删除反馈",
       r.status_code == 302

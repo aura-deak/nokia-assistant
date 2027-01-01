@@ -10,7 +10,8 @@ import json
 from flask import Blueprint, redirect, request
 
 from db import get_db
-from helpers import api_authorized, current_user, is_admin, msg_page
+from helpers import (api_authorized, confirm_page, current_user, is_admin,
+                     msg_page)
 
 bp = Blueprint("feedback", __name__)
 
@@ -48,6 +49,22 @@ def admin_page():
         (PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
     return render_template("admin/feedback.html", rows=rows, page=page,
                            total_pages=total_pages)
+
+
+@bp.route("/admin/feedback/<int:fid>/delete")
+def admin_delete_page(fid):
+    """删除确认页：不可逆操作先确认再执行。"""
+    guard = _admin_check()
+    if guard:
+        return guard
+    row = get_db().execute(
+        "SELECT id, username FROM feedback WHERE id=?", (fid,)).fetchone()
+    if not row:
+        return msg_page("删除失败", ["没有这条反馈。"], back="/admin/feedback")
+    return confirm_page("删除反馈", "/admin/feedback/%d/delete" % fid,
+                        "/admin/feedback",
+                        ["确定删除 #%d（%s）吗？删除后不可恢复。"
+                         % (fid, row["username"] or "匿名")])
 
 
 @bp.route("/admin/feedback/<int:fid>/delete", methods=["POST"])
