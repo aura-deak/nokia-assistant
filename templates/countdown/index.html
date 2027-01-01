@@ -5,7 +5,6 @@
 <p>记录重要日期，支持多种重复周期与节日重复。</p>
 {% if items %}
 {% for it in items %}
-<hr>
 <h1 style="text-align:center">{{ it.name }}</h1>
 <h2 style="text-align:center">{{ it.dist }}</h2>
 <p style="text-align:center">{{ it.date_str }}{% if it.repeat != "none" %} · {{ repeat_names[it.repeat] }}{% endif %}</p>
